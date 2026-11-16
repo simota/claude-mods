@@ -3,7 +3,6 @@ name: review_mods
 description: Reviews a diff for defects by reading the repository; it has no tool that writes or runs commands.
 tools:
     - read_file
-    - view_file
     - list_dir
     - grep_search
     - find_by_name
