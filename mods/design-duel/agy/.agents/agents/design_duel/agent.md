@@ -3,7 +3,6 @@ name: design_duel
 description: Proposes, judges or revises a software design by reading the repository; it has no tool that writes or runs commands.
 tools:
     - read_file
-    - view_file
     - list_dir
     - grep_search
     - find_by_name
