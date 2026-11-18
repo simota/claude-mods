@@ -45,6 +45,7 @@
 | `stack-dock` | devrouter の開発環境をボタンひとつで: 入力欄の上の帯がこのリポジトリのスタックの状態（未設定・停止中・起動中・失敗）を示し、押すと `devrouter up` で起動し、サービスごとの URL と生死をステータスラインと `/stack` に出し、頼めば doctor の結果と落ちたログを入力欄に入れて Claude に直させる |
 | `doc-preview` | Claude が書いたドキュメントを [docview](https://github.com/simota/docview) でプレビュー: ターン中に変わった Markdown・図・データ・HTML を入力欄の上の帯が示し、押すと編集した行を開いた状態でブラウザに出す。開いたタブは以降の編集に自動で追従し、`/docview` で一覧を出す |
 | `rule-promote` | self-audit・done-gate・assertion-guard の指摘をセッションをまたいで数え、何度も指摘されるルールを入力欄の上で常設ルールとして提案する。承認したルールは次のセッションから system prompt に入る。`/rule-promote` |
+| `handoff` | このリポジトリの前回のセッションの続きから始める: 最後の依頼、未完了の TODO(agent)、取り消しを誰も確認していない外部操作、赤いまま終わったチェック、未検証の編集を入力欄の上に出し、ワンプレスでプロンプトに入れる。`/handoff` |
 
 ## インストール
 
@@ -488,6 +489,19 @@ docview は `npm exec --yes github:simota/docview -- <root> --no-open --no-remot
 
 コスト: 常設ルールはリクエストごとに入力として乗ります（1 ルール数行）。
 
+### handoff
+
+既定で有効です。各ターンの終わりとセッション終了時に、そのセッションがリポジトリ（git のトップレベル、なければ cwd）に残したものを保存します: 最後に入力したプロンプト（認証情報は伏せ、300 文字まで）、完了したターン数、todo-agent の未完了項目、side-effect-ledger の成功した操作のうち取り消しを誰も確認していないもの、kachi で赤いままのチェック、done-gate の未検証フラグ（それぞれ最大 5 件）。何も入力しなかったセッションは前の記録をそのまま残します。記録はリポジトリごとに 1 件、新しい 30 リポジトリ分です。
+
+そのリポジトリで次に始めたセッションでは、入力欄の上に記録を出します: 前回の続き（3 時間前）: 「パーサのエラー位置を直して」 · TODO 1 · 未確認の外部操作 1 · 赤いチェック 1。続きを入れる で要約をプロンプトに入れます（編集して送信。要約は Claude にまず現状を確かめるよう頼みます）。閉じる、または別のことを入力すると帯は消えます。再開したセッションには自分の記録を出しません。入っていない mod の分は空です。
+
+- `/handoff` で前回のセッションの要約を表示します。
+- `/handoff clear` でこのリポジトリの記録を消します。
+
+| オプション | 既定 | |
+| --- | --- | --- |
+| `enabled` | `true` | |
+
 ## 開発
 
 ```
@@ -497,7 +511,7 @@ claude --plugin-dir mods/<mod>
 scripts/check-copies.sh
 ```
 
-mod 同士はコードを共有できないため、一部のファイルは別の mod の写しです（`mods/zukan/hooks/shell.ts`・`mods/hit-rate/hooks/shell.ts`・`mods/kachi/hooks/shell.ts` は done-gate のもの、side-effect-ledger・artifact-shelf・browser-cam・stack-dock・rule-promote の `mask.ts` は zukan のもの、ci-rehearsal の `fingerprint.ts` は review-mods のもの）。写しがずれると `scripts/check-copies.sh` が失敗します。
+mod 同士はコードを共有できないため、一部のファイルは別の mod の写しです（`mods/zukan/hooks/shell.ts`・`mods/hit-rate/hooks/shell.ts`・`mods/kachi/hooks/shell.ts` は done-gate のもの、side-effect-ledger・artifact-shelf・browser-cam・stack-dock・rule-promote・handoff の `mask.ts` は zukan のもの、ci-rehearsal の `fingerprint.ts` は review-mods のもの）。写しがずれると `scripts/check-copies.sh` が失敗します。
 
 ## ライセンス
 

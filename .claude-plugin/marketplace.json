@@ -1,6 +1,6 @@
 {
   "name": "simota-mods",
-  "description": "Personal Claude Code mods: agent pane, quality gate, sandbox denial report, TODO(agent) list, compact tool rows, image preview, quick actions, self-audit, browser cam, prompt coach, loopback, error book, pull request lamp, exploration map, assertion guard, negative-space tests, mutation tap, perf delta, port lantern, artifact shelf, side-effect ledger, visual diff, journey trace, token lens, hit rate, earned-green click, three-way review (claude, codex, agy), three-way design contest, local CI rehearsal, devrouter stack dock, docview document preview, standing rules from recurring findings",
+  "description": "Personal Claude Code mods: agent pane, quality gate, sandbox denial report, TODO(agent) list, compact tool rows, image preview, quick actions, self-audit, browser cam, prompt coach, loopback, error book, pull request lamp, exploration map, assertion guard, negative-space tests, mutation tap, perf delta, port lantern, artifact shelf, side-effect ledger, visual diff, journey trace, token lens, hit rate, earned-green click, three-way review (claude, codex, agy), three-way design contest, local CI rehearsal, devrouter stack dock, docview document preview, standing rules from recurring findings, session handoff",
   "owner": {
     "name": "simota"
   },
@@ -159,6 +159,11 @@
       "name": "rule-promote",
       "source": "./mods/rule-promote",
       "description": "Counts what self-audit, done-gate and assertion-guard flag across sessions and offers a rule flagged again and again as a standing rule; an approved rule goes into the system prompt from the next session; /rule-promote"
+    },
+    {
+      "name": "handoff",
+      "source": "./mods/handoff",
+      "description": "Picks up where the last session in this repository left off: its last ask, open TODO(agent) items, side effects whose undo nobody checked, checks left red and unverified edits, shown above the prompt and put into it in one press; /handoff"
     }
   ]
 }

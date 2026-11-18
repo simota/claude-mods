@@ -1,0 +1,23 @@
+{
+  "name": "handoff",
+  "version": "0.1.0",
+  "description": "Picks up where the last session in this repository left off: its last ask, open TODO(agent) items, side effects whose undo nobody checked, checks left red and unverified edits, shown above the prompt and put into it in one press; /handoff",
+  "author": {
+    "name": "simota"
+  },
+  "types": "./types/index.d.ts",
+  "dependencies": [
+    "todo-agent",
+    "side-effect-ledger",
+    "done-gate",
+    "kachi"
+  ],
+  "userConfig": {
+    "enabled": {
+      "type": "boolean",
+      "title": "Enabled",
+      "description": "Keep each session's state per repository and offer it to the next session there",
+      "default": true
+    }
+  }
+}

@@ -45,6 +45,7 @@ Personal Claude Code mods (function-hook plugins), published as one marketplace.
 | `stack-dock` | The repository's devrouter stack in one press: the band above the prompt says whether it is unset, stopped or up, starts it with `devrouter up`, shows each service's URL and health in the status line and `/stack`, and puts doctor's findings and the failing logs into the prompt for Claude to fix when asked |
 | `doc-preview` | Previews the documents Claude writes in [docview](https://github.com/simota/docview): the band above the prompt offers the Markdown, diagram, data or HTML file a turn changed and opens it in the browser at the edited line; the open tab follows later edits by itself; `/docview` lists them |
 | `rule-promote` | Counts what self-audit, done-gate and assertion-guard flag across sessions; a rule flagged again and again is offered above the prompt as a standing rule, and once approved it goes into the system prompt from the next session; `/rule-promote` |
+| `handoff` | Picks up where the last session in this repository left off: its last ask, open TODO(agent) items, side effects whose undo nobody checked, checks left red and unverified edits, shown above the prompt and put into it in one press; `/handoff` |
 
 ## Install
 
@@ -488,6 +489,19 @@ The standing rules go into the system prompt as one section, `rule-promote:rules
 
 Cost: the standing rules ride as input on every request, a few lines each.
 
+### handoff
+
+On by default. At the end of each turn, and when the session ends, it keeps what the session leaves in its repository (git's top level, else the cwd): the last prompt you typed (credentials masked, cut to 300 characters), the turns completed, todo-agent's open items, side-effect-ledger's successful operations whose undo nobody checked, kachi's checks still red and done-gate's unverified flag, up to five of each. A session where nobody typed leaves the last record as it was. One record is kept per repository, the newest 30 repositories.
+
+The next session started in that repository shows the record above the prompt: 前回の続き（3 時間前）: 「パーサのエラー位置を直して」 · TODO 1 · 未確認の外部操作 1 · 赤いチェック 1. 続きを入れる puts a brief of it into the prompt for you to edit and send (the brief asks Claude to check the current state first); 閉じる, or typing anything else, takes the band down. A resumed session is not offered its own record. A mod that is not installed contributes nothing.
+
+- `/handoff` prints the brief of the last session here.
+- `/handoff clear` forgets this repository's record.
+
+| Option | Default | |
+| --- | --- | --- |
+| `enabled` | `true` | |
+
 ## Develop
 
 ```
@@ -497,7 +511,7 @@ claude --plugin-dir mods/<mod>
 scripts/check-copies.sh
 ```
 
-Mods share no code, so a few files are copies of another mod's (`mods/zukan/hooks/shell.ts`, `mods/hit-rate/hooks/shell.ts` and `mods/kachi/hooks/shell.ts` are done-gate's; `mask.ts` in side-effect-ledger, artifact-shelf, browser-cam, stack-dock and rule-promote is zukan's; ci-rehearsal's `fingerprint.ts` is review-mods'). `scripts/check-copies.sh` fails when a copy drifts.
+Mods share no code, so a few files are copies of another mod's (`mods/zukan/hooks/shell.ts`, `mods/hit-rate/hooks/shell.ts` and `mods/kachi/hooks/shell.ts` are done-gate's; `mask.ts` in side-effect-ledger, artifact-shelf, browser-cam, stack-dock, rule-promote and handoff is zukan's; ci-rehearsal's `fingerprint.ts` is review-mods'). `scripts/check-copies.sh` fails when a copy drifts.
 
 ## License
 
