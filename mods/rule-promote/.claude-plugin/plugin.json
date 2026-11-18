@@ -1,0 +1,35 @@
+{
+  "name": "rule-promote",
+  "version": "0.1.0",
+  "description": "Counts what self-audit, done-gate and assertion-guard flag across sessions and offers a rule flagged again and again as a standing rule; an approved rule goes into the system prompt from the next session; /rule-promote",
+  "author": {
+    "name": "simota"
+  },
+  "types": "./types/index.d.ts",
+  "dependencies": [
+    "self-audit",
+    "done-gate",
+    "assertion-guard",
+    "hit-rate"
+  ],
+  "userConfig": {
+    "enabled": {
+      "type": "boolean",
+      "title": "Enabled",
+      "description": "Count the detectors' findings and offer the recurring ones; nothing reaches the system prompt until you approve a rule",
+      "default": true
+    },
+    "minCount": {
+      "type": "number",
+      "title": "Minimum findings",
+      "description": "A rule is offered once it has been flagged this many times in all",
+      "default": 8
+    },
+    "minSessions": {
+      "type": "number",
+      "title": "Minimum sessions",
+      "description": "A rule is offered once it has been flagged in this many different sessions",
+      "default": 3
+    }
+  }
+}

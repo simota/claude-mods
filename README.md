@@ -44,6 +44,7 @@ Personal Claude Code mods (function-hook plugins), published as one marketplace.
 | `ci-rehearsal` | CI before the push, in one press: the band above the prompt runs the push workflows locally with `runthrough`, shows the failing job and step with the count, and puts the failures and their log tails into the prompt for Claude to fix when asked; `/ci` lists every job |
 | `stack-dock` | The repository's devrouter stack in one press: the band above the prompt says whether it is unset, stopped or up, starts it with `devrouter up`, shows each service's URL and health in the status line and `/stack`, and puts doctor's findings and the failing logs into the prompt for Claude to fix when asked |
 | `doc-preview` | Previews the documents Claude writes in [docview](https://github.com/simota/docview): the band above the prompt offers the Markdown, diagram, data or HTML file a turn changed and opens it in the browser at the edited line; the open tab follows later edits by itself; `/docview` lists them |
+| `rule-promote` | Counts what self-audit, done-gate and assertion-guard flag across sessions; a rule flagged again and again is offered above the prompt as a standing rule, and once approved it goes into the system prompt from the next session; `/rule-promote` |
 
 ## Install
 
@@ -467,6 +468,26 @@ docview runs as `npm exec --yes github:simota/docview -- <root> --no-open --no-r
 | `basePort` | `4100` | the first port tried |
 | `autoOpen` | `off` | `first`: when a turn ends, open the latest document written that was never opened |
 
+### rule-promote
+
+On by default; nothing reaches the system prompt until you approve a rule. It counts each finding of the detectors once: a self-audit violation of R1 to R5 on an audited reply (once per rule and reply), each rise of done-gate's unverified flag, and each assertion-guard entry (once per kind). The counts, the sessions they came from and the latest three examples (credentials masked, cut to 160 characters) are kept across sessions and repositories.
+
+A rule flagged at least `minCount` times in at least `minSessions` sessions is offered on the band above the prompt: 「未確認の断定 (self-audit R3)」が 3 セッションで 9 回指摘されています。常設ルールにしますか. 常設にする makes it a standing rule, 却下 turns it down for good, あとで puts it off for the session. A rule hit-rate muted (mostly wrong) is never offered.
+
+The standing rules go into the system prompt as one section, `rule-promote:rules`, last and after the cache boundary, each as an instruction with its latest example. The section is fixed when a session starts, so a rule approved now takes effect in the next session: the prompt a conversation was already sent is not changed.
+
+- `/rule-promote` lists the standing rules, the candidates, the rules turned down and every count.
+- `/rule-promote promote <rule>` / `/rule-promote dismiss <rule>` decides a rule by name (`self-audit:R3`, `done-gate:unverified`, `assertion-guard:removed`); dismissing a standing rule takes it out.
+- `/rule-promote text` prints the section as the next session gets it, for copying into CLAUDE.md.
+
+| Option | Default | |
+| --- | --- | --- |
+| `enabled` | `true` | |
+| `minCount` | `8` | findings in all before a rule is offered |
+| `minSessions` | `3` | different sessions before a rule is offered |
+
+Cost: the standing rules ride as input on every request, a few lines each.
+
 ## Develop
 
 ```
@@ -476,7 +497,7 @@ claude --plugin-dir mods/<mod>
 scripts/check-copies.sh
 ```
 
-Mods share no code, so a few files are copies of another mod's (`mods/zukan/hooks/shell.ts`, `mods/hit-rate/hooks/shell.ts` and `mods/kachi/hooks/shell.ts` are done-gate's; `mask.ts` in side-effect-ledger, artifact-shelf, browser-cam and stack-dock is zukan's; ci-rehearsal's `fingerprint.ts` is review-mods'). `scripts/check-copies.sh` fails when a copy drifts.
+Mods share no code, so a few files are copies of another mod's (`mods/zukan/hooks/shell.ts`, `mods/hit-rate/hooks/shell.ts` and `mods/kachi/hooks/shell.ts` are done-gate's; `mask.ts` in side-effect-ledger, artifact-shelf, browser-cam, stack-dock and rule-promote is zukan's; ci-rehearsal's `fingerprint.ts` is review-mods'). `scripts/check-copies.sh` fails when a copy drifts.
 
 ## License
 

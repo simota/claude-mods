@@ -44,6 +44,7 @@
 | `ci-rehearsal` | プッシュ前の CI をボタンひとつで: 入力欄の上の帯から push のワークフローを `runthrough` でローカル実行し、落ちたジョブとステップと件数を出し、頼めば失敗とログ末尾を入力欄に入れて Claude に直させる。`/ci` でジョブ一覧 |
 | `stack-dock` | devrouter の開発環境をボタンひとつで: 入力欄の上の帯がこのリポジトリのスタックの状態（未設定・停止中・起動中・失敗）を示し、押すと `devrouter up` で起動し、サービスごとの URL と生死をステータスラインと `/stack` に出し、頼めば doctor の結果と落ちたログを入力欄に入れて Claude に直させる |
 | `doc-preview` | Claude が書いたドキュメントを [docview](https://github.com/simota/docview) でプレビュー: ターン中に変わった Markdown・図・データ・HTML を入力欄の上の帯が示し、押すと編集した行を開いた状態でブラウザに出す。開いたタブは以降の編集に自動で追従し、`/docview` で一覧を出す |
+| `rule-promote` | self-audit・done-gate・assertion-guard の指摘をセッションをまたいで数え、何度も指摘されるルールを入力欄の上で常設ルールとして提案する。承認したルールは次のセッションから system prompt に入る。`/rule-promote` |
 
 ## インストール
 
@@ -467,6 +468,26 @@ docview は `npm exec --yes github:simota/docview -- <root> --no-open --no-remot
 | `basePort` | `4100` | 最初に試すポート |
 | `autoOpen` | `off` | `first`: ターン終了時、まだ開いていない最新のドキュメントを自動で開く |
 
+### rule-promote
+
+既定で有効です。ただし、ルールを承認するまで system prompt には何も入りません。検出 mod の指摘を 1 件ずつ数えます: 監査された返信での self-audit の R1〜R5 違反（ルールと返信ごとに 1 回）、done-gate の未検証フラグが立つたび、assertion-guard のエントリ（種類ごとに 1 回）。回数、指摘されたセッション、最新 3 件の例（認証情報は伏せ、160 文字まで）を、セッションとリポジトリをまたいで保持します。
+
+`minCount` 回以上、`minSessions` セッション以上で指摘されたルールは、入力欄の上の帯で提案されます: 「未確認の断定 (self-audit R3)」が 3 セッションで 9 回指摘されています。常設ルールにしますか。常設にする で常設ルールに、却下 で以後提案しない、あとで でこのセッションの間は出しません。hit-rate がミュートしたルール（大半が誤り）は提案しません。
+
+常設ルールは system prompt の 1 セクション `rule-promote:rules` として、最後尾・キャッシュ境界の後に入ります。各ルールは指示文と最新の例 1 件です。セクションはセッション開始時に固定されるため、いま承認したルールは次のセッションから効きます（会話に送信済みのプロンプトは変えません）。
+
+- `/rule-promote` で常設ルール、候補、却下したルール、全ルールの回数を表示します。
+- `/rule-promote promote <rule>` / `/rule-promote dismiss <rule>` でルール名（`self-audit:R3`、`done-gate:unverified`、`assertion-guard:removed`）を指定して決めます。常設ルールを dismiss すると外れます。
+- `/rule-promote text` で次のセッションに入るセクションの文面を表示します（CLAUDE.md に写す用）。
+
+| オプション | 既定 | |
+| --- | --- | --- |
+| `enabled` | `true` | |
+| `minCount` | `8` | 提案までに必要な指摘の総数 |
+| `minSessions` | `3` | 提案までに必要な異なるセッション数 |
+
+コスト: 常設ルールはリクエストごとに入力として乗ります（1 ルール数行）。
+
 ## 開発
 
 ```
@@ -476,7 +497,7 @@ claude --plugin-dir mods/<mod>
 scripts/check-copies.sh
 ```
 
-mod 同士はコードを共有できないため、一部のファイルは別の mod の写しです（`mods/zukan/hooks/shell.ts`・`mods/hit-rate/hooks/shell.ts`・`mods/kachi/hooks/shell.ts` は done-gate のもの、side-effect-ledger・artifact-shelf・browser-cam・stack-dock の `mask.ts` は zukan のもの、ci-rehearsal の `fingerprint.ts` は review-mods のもの）。写しがずれると `scripts/check-copies.sh` が失敗します。
+mod 同士はコードを共有できないため、一部のファイルは別の mod の写しです（`mods/zukan/hooks/shell.ts`・`mods/hit-rate/hooks/shell.ts`・`mods/kachi/hooks/shell.ts` は done-gate のもの、side-effect-ledger・artifact-shelf・browser-cam・stack-dock・rule-promote の `mask.ts` は zukan のもの、ci-rehearsal の `fingerprint.ts` は review-mods のもの）。写しがずれると `scripts/check-copies.sh` が失敗します。
 
 ## ライセンス
 
