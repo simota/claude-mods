@@ -190,7 +190,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
-      name: 'pr',
+      name: 'pr-lamp',
       description: 'PR を開く（CI・レビュー・未解決スレッド・マージまでの残り）。番号・URL・ブランチで追う PR を指定、clear で解除',
       argumentHint: '[<番号|URL|ブランチ> | clear]',
     })
@@ -246,8 +246,8 @@ export const register: Register = (on, options) => {
     return ran
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: 'pr' }, async ($, e) => {
-    // `/pr 12`, `/pr <url>` or `/pr <branch>` follows that one; `/pr clear` goes back to the branch's.
+  on('command.run', { command: 'pr-lamp' }, async ($, e) => {
+    // A number, URL or branch follows that PR; `clear` goes back to the branch's.
     const arg = e.args.trim()
     if (arg === 'clear') await update($, pinned, () => null)
     else if (arg !== '' && !arg.startsWith('-')) await update($, pinned, () => arg.replace(/^#/, ''))
