@@ -65,8 +65,21 @@ export function graphemes(text: string, limit = Infinity): string[] {
 
 // Cut between whole characters, so an emoji (a ZWJ sequence or a flag too) is never split.
 export function clip(text: string, max: number): string {
-  const flat = graphemes(text.replace(/\s+/g, ' ').trim(), max + 1)
-  return flat.length > max ? `${flat.slice(0, max - 1).join('')}…` : flat.join('')
+  // A short label rarely needs the whole input normalized and segmented. Grow
+  // the prefix only when whitespace or a long grapheme leaves too few units.
+  // Callers still redact the full original text before it reaches this point.
+  let end = max > 0 && Number.isFinite(max) ? Math.min(text.length, Math.max(64, max * 4)) : text.length
+  for (;;) {
+    // A partial surrogate could look like an extra grapheme and falsely imply
+    // truncation inside a long emoji joined with ZWJ.
+    const last = text.charCodeAt(end - 1)
+    const next = text.charCodeAt(end)
+    if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end += 1
+    const flat = graphemes(text.slice(0, end).replace(/\s+/g, ' ').trim(), max + 1)
+    if (flat.length > max) return `${flat.slice(0, max - 1).join('')}…`
+    if (end >= text.length) return flat.join('')
+    end = Math.min(text.length, end * 2)
+  }
 }
 
 // Typed text is counted this far, so a pasted document is not read through to say its length.
@@ -87,8 +100,15 @@ export function summarize(input: Record<string, unknown>): string {
     const value = input[field]
     if (typeof value !== 'string' || value === '') continue
     // A key action's text names keys (`ctrl+a`, `Enter`), not what was typed.
-    const count = graphemes(value, MAX_COUNT + 1).length
-    parts.push(field === 'text' && input.action === 'key' ? `"${clip(value, 30)}"` : `‹${count > MAX_COUNT ? `${MAX_COUNT}+` : count}文字›`)
+    if (field === 'text' && input.action === 'key') {
+      parts.push(`"${clip(value, 30)}"`)
+    } else {
+      // Printable ASCII establishes this many distinct graphemes even if the
+      // last one continues with combining marks beyond the counted prefix.
+      const prefix = value.slice(0, MAX_COUNT + 1)
+      const count = /^[\x20-\x7e]*$/.test(prefix) ? prefix.length : graphemes(value, MAX_COUNT + 1).length
+      parts.push(`‹${count > MAX_COUNT ? `${MAX_COUNT}+` : count}文字›`)
+    }
   }
   if (typeof input.query === 'string' && input.query !== '') parts.push(`"${clip(maskedOf(input.query), 30)}"`)
   return parts.join(' ')

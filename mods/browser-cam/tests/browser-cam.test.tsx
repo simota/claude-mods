@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { FsStat, On, ProcessRunResult } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
-import { BROWSER_TOOL, cellBox, graphemesFallback, nextPage, pageFrom, screenshotOf, shortName, summarize } from '../hooks/cam'
+import { BROWSER_TOOL, cellBox, clip, graphemesFallback, nextPage, pageFrom, screenshotOf, shortName, summarize } from '../hooks/cam'
 
 const SURFACES = ['terminal', 'desktop'] as const
 const TOOL = 'mcp__claude-in-chrome__computer'
@@ -25,7 +25,7 @@ const PANE = {
   props: { title: 'ブラウザ', isFocused: false, bodyColumns: 81, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
 } as const
 
-const BAND_PROPS = { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 9 }, view: {} } as const
+const BAND_PROPS = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 9 }, view: {} } as const
 
 const CAM = { command: 'cam', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } } as const
 
@@ -112,6 +112,8 @@ describe('helpers', () => {
     expect(summarize({ action: 'type', text: '👩‍💻🇯🇵a' })).toBe('type ‹3文字›')
     // A key action's text names keys, not what was typed: it stays readable.
     expect(summarize({ action: 'key', text: 'ctrl+a' })).toBe('key "ctrl+a"')
+    expect(summarize({ action: 'type', text: `${'a'.repeat(10_000)}\u0301` })).toBe('type ‹10000文字›')
+    expect(summarize({ action: 'type', text: `${'a'.repeat(10_001)}\u0301` })).toBe('type ‹10000+文字›')
   })
 
   test('a URL is shown with its secrets masked, in the action and on the page line', () => {
@@ -119,6 +121,8 @@ describe('helpers', () => {
     expect(summary).not.toContain('abcdef123456')
     expect(summary).toContain('access_token=***')
     expect(nextPage({}, { url: 'https://me:hunter2@app.example/' }).url).not.toContain('hunter2')
+    // Redaction still sees the authority's end, far beyond the displayed prefix.
+    expect(summarize({ url: `https://me:${'secret'.repeat(1_000)}@app.example/` })).toBe('https://me:***@app.example/')
   })
 
   test('knows the browser tools, the remote one included', () => {
@@ -176,6 +180,16 @@ describe('helpers', () => {
     expect(summarize({ query: '👩‍💻'.repeat(40) })).toBe(`"${'👩‍💻'.repeat(29)}…"`)
     expect(summarize({ query: '🇯🇵'.repeat(40) })).toBe(`"${'🇯🇵'.repeat(29)}…"`)
     expect(graphemesFallback('a👩‍💻🇯🇵🇺🇸1️⃣é')).toEqual(['a', '👩‍💻', '🇯🇵', '🇺🇸', '1️⃣', 'é'])
+  })
+
+  test('clipping preserves a long joined grapheme and whitespace beyond its first prefix', () => {
+    // The initial prefix ends on a high surrogate within this 30th grapheme.
+    const joined = `${'a'.repeat(29)}👩${'\u200d👩'.repeat(60)}`
+    expect(clip(joined, 30)).toBe(joined)
+    expect(clip(`${joined}b`, 30)).toBe(`${'a'.repeat(29)}…`)
+    expect(clip(`${' '.repeat(1_000)}login\n\tbutton${' '.repeat(1_000)}`, 30)).toBe('login button')
+    expect(clip(`${'a'.repeat(29)}${' '.repeat(1_000)}`, 30)).toBe('a'.repeat(29))
+    expect(clip(`${'a'.repeat(29)}${' '.repeat(1_000)}b`, 30)).toBe(`${'a'.repeat(29)}…`)
   })
 
   test('a new address drops the old title', () => {
@@ -495,7 +509,7 @@ test('after a reload the session folder already there is touched again, unasked'
   expect(runs.filter(run => run.argv[0] === 'touch').map(run => run.argv)).toEqual([['touch', '-c', '--', SESSION_DIR]])
 })
 
-test('a long typed text or URL is measured and cut without reading it all', () => {
+test('a long typed text or fully redacted URL is summarized within 100 ms', () => {
   const started = performance.now()
   expect(summarize({ action: 'type', text: 'a'.repeat(2_000_000) })).toBe('type ‹10000+文字›')
   expect(summarize({ action: 'type', text: 'a'.repeat(9_999) })).toBe('type ‹9999文字›')
