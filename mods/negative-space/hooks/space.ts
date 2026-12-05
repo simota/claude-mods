@@ -57,7 +57,7 @@ export const addedLines = (before: string, after: string): string[] => addedAt(b
 const LITERAL = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|((?:^|[=(,:[!&|?{};]|\breturn)\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/g
 
 /** The line with every string's and regex literal's contents taken out, its code kept. */
-export const codeOf = (line: string): string => line.replace(LITERAL, (whole, before: string | undefined) => (before === undefined ? whole[0] + whole[0] : `${before}//`))
+export const codeOf = (line: string): string => line.replace(LITERAL, (whole: string, before: string | undefined) => (before === undefined ? whole.charAt(0).repeat(2) : `${before}//`))
 
 const isComment = (line: string) => /^(?:\/\/|\/\*|\*|#(?!\[)|--)/.test(line)
 const isImport = (line: string) => /^(?:import\b|from\s+\S+\s+import\b|use\s|require\(|#include|using\s)/.test(line)

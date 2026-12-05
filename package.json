@@ -1,0 +1,24 @@
+{
+  "name": "claude-mods",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "engines": {
+    "node": ">=22",
+    "bun": ">=1.4.5"
+  },
+  "scripts": {
+    "check": "bun run scripts/check.ts all",
+    "validate": "bun run scripts/check.ts validate",
+    "test:mods": "bun run scripts/check.ts test",
+    "test:portable": "bun test ./tests/",
+    "check:copies": "sh scripts/check-copies.sh",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p site/tsconfig.json",
+    "build:site": "bun run site/scripts/build.ts"
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-code": "2.1.337",
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}

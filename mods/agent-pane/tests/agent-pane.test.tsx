@@ -13,6 +13,10 @@ const PANE_PROPS = {
 
 const SURFACES = ['terminal', 'desktop'] as const
 
+function rosterAgent(id: string, description: string, type: string, status: 'running' | 'completed'): AgentInfo {
+  return { id, description, type, status, kind: 'local_agent', taskStatus: status, label: description, startTime: 0, cwd: '/repo', tokenCount: 0, tokenSamples: [], hasRow: false }
+}
+
 function completed(prompt: string) {
   return {
     status: 'completed',
@@ -93,7 +97,7 @@ test('a refused call is drawn as failed, typed general-purpose', async ($, on) =
 
 test('a background agent keeps running, its time ticking, until the roster says it ended', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
-  const agents: AgentInfo[] = [{ id: 'a-bg', description: 'background', type: 'fork', status: 'running' } as AgentInfo]
+  const agents: AgentInfo[] = [rosterAgent('a-bg', 'background', 'fork', 'running')]
   const statuses = beneath(on, agents)
   on('tool.call', { tool: 'Agent' }, () => ({ result: launched('a-bg', 'background') }))
 
@@ -107,7 +111,7 @@ test('a background agent keeps running, its time ticking, until the roster says 
     expect(texts.find(text => text.includes('background'))).toContain('5秒')
   }
 
-  agents[0] = { id: 'a-bg', description: 'background', type: 'fork', status: 'completed' } as AgentInfo
+  agents[0] = rosterAgent('a-bg', 'background', 'fork', 'completed')
   await clock.advance(1_000)
   expect(statuses.at(-1)).toBeUndefined()
   for (const surface of SURFACES) {
@@ -150,7 +154,7 @@ test('running agents are listed before finished ones', async ($, on) => {
 })
 
 const BAND_PROPS = {
-  hasSurvey: false,
+  hasSurvey: false, isCollapsed: false,
   isWorking: false,
   maxRows: 10,
   bodyColumns: 100,
@@ -226,8 +230,8 @@ test('after a reload, a foreground run the roster still lists as working stays r
   const clock = mock.clock(on, { now: 0 })
   // The roster holds a finished agent of the same description and the live one, in spawn order.
   const agents: AgentInfo[] = [
-    { id: 'a-old', description: 'orphan', type: 'Explore', status: 'completed' },
-    { id: 'a-live', description: 'orphan', type: 'Explore', status: 'running' },
+    rosterAgent('a-old', 'orphan', 'Explore', 'completed'),
+    rosterAgent('a-live', 'orphan', 'Explore', 'running'),
   ]
   const statuses = beneath(on, agents)
   on('session.start', ($, e) => ({ cwd: e.cwd }))
