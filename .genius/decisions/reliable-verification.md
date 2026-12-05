@@ -50,7 +50,7 @@ The persistence guarantee applies to cooperating conditional writers and to resp
 - Native validation exposed stale `AbovePrompt`, `AgentInfo` and `CommandRunInput` fixtures, a missing argument and two source typing issues. It also showed that `/pr` is now a reserved host command, which would skip pr-lamp registration. The mod's public command moves to `/pr-lamp` in version 0.2.0, with both READMEs, the marketplace and the site updated.
 - Dependency-bearing mods were not actually typechecked by the native validator. The extra validation target uses unchanged production source and the real dependency declarations with the official SDK. A deliberate temporary `DoneGate.isFlagged` boolean-to-string mismatch produced TS2322 at the actual consumer, proving that this check detects incompatible contracts.
 
-## Implementation decisions, results and remaining work
+## Implementation decisions and results
 
 ### Responsibilities and dependency direction
 
@@ -77,13 +77,37 @@ The purpose of the new helper boundaries is to make one evidence rule change tes
 - An independent real-Git test showed that an untracked script's 0644-to-0755 change altered execution from exit 126 to 0 without changing its fingerprint. Both Git consumers now include its executable mode, even under `core.fileMode=false`. The SDK stat API has no mode field, so raw no-index diffs provide bounded output without exposing file contents. With 100 untracked 4 KiB files, three local Bun/real-Git samples had median 11.22 ms before and 60.67 ms after (4 versus 104 Git calls, at most 32 mode reads outstanding). This is an explicit correctness cost; it is not a claim about native host latency.
 - Final documentation review found that hit-rate and loopback did not explicitly log a failed flush before prompt submission, unlike their other persistence paths. Both entrypoints now record the cause and preserve the pending observation while forwarding the prompt once. The four native failure/response-loss cases check the diagnostic, the exact prompt count and one durable outcome after retry. Documentation also limits response-loss deduplication to the period in which its receipt is retained.
 
-### Verification in progress
+### Focused verification
 
 - A new directory containing only `package.json`, `bun.lock` and `.bun-version` completed `bun install --frozen-lockfile` (8 packages), and its freshly installed `claude --version` reported 2.1.337. No symlink or package repair was needed.
 - The root command ran native ci-rehearsal 41/41 and pr-lamp 30/30 after the malformed-EOF and command-migration changes (`.cache/check-Xg2fjB`).
 - Final focused native results before the whole-repository run: review-mods 125/125, ci-rehearsal 43/43, hit-rate 28/28, loopback 20/20, rule-promote 30/30, done-gate 33/33, kachi 91/91, zukan 29/29 and browser-cam 30/30. Their strict checks passed, including actual dependency types where needed. The rule-promote focused all-mode run had a temporary copy mismatch after an error-message update; syncing the helper and rerunning the copy check resolved it. No failed check is represented as a successful run.
 
-The final whole-repository run and clean-checkout result will be recorded below. Focused successes alone do not complete the goal.
+### Clean-checkout verification
+
+A new detached worktree at `09de41cb6a5907713267b006a6c6234647fa993f`, with no `node_modules` or generated site output, ran the documented commands on 2026-12-06 (JST):
+
+```sh
+bun install --frozen-lockfile
+bun run check
+```
+
+The install completed with eight packages and no manual repairs. `bun run check` completed **74/74 checks**, with no failed checks, skipped native suites or performance retries. Both the implementation worktree and verification worktree had no tracked or untracked changes afterward (ignored dependencies, build output and reports remain local).
+
+| Check | Result |
+| --- | --- |
+| Official marketplace validation, including local sources | Passed |
+| Intentional source copies | Passed |
+| Root tooling and site strict TypeScript | Both passed |
+| Real Git/Bash and portable persistence/stream tests | 49 passed, 0 failed, 878 assertions |
+| Site build and required assets | Passed; all 15 assets verified |
+| Official strict mod validation | 32 passed |
+| Additional real dependency type validation | 4 passed: handoff, hit-rate, loopback, rule-promote |
+| Official native tests | 32 suites; 943 passed, 0 failed |
+
+The report is `.cache/check-o6WFdT/summary.json` in that worktree, with separate logs per check. The sum of individual check durations was 188.70 seconds. This is a reproducibility observation, not a benchmark. GitHub Actions runs the same frozen install and command and uploads only the per-check logs and summary; it does not upload the isolated Claude configuration.
+
+This completes the local implementation and clean-checkout criteria. Real provider accounts, Docker workloads, macOS audio and real-world detector precision remain outside this automatic verification; terminal and desktop hook behavior was exercised through the official native engine. Remote CI results are recorded in the pull request.
 
 ## Improvement rules under trial
 
