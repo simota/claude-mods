@@ -40,7 +40,7 @@ export const SCHEMA = {
   },
 }
 
-/** What a reviewer that runs no commands is handed: the files the diff touches, the diff, the untracked names. */
+/** Captured input for each reviewer: touched files, the patch and untracked names. */
 export type Handed = { root: string; changed: string[]; patch: string; untracked: string[] }
 
 /**
@@ -98,17 +98,13 @@ export const intentLines = (intent: Intent | undefined): string[] => {
 }
 
 /**
- * The same task for every reviewer, with the schema holding its answer to JSON. codex reads the diff
- * itself; claude and agy, which run no commands, are handed it: claude on standard input, agy after the task.
+ * The same captured diff and task for every reviewer, with schema-held JSON answers.
+ * claude receives the patch on standard input; codex and agy receive it after the task.
  */
 export const reviewPrompt = (scope: Scope, reviewer: Reviewer, root = '', intent?: Intent) =>
   [
-    reviewer === 'codex'
-      ? scope.kind === 'uncommitted'
-        ? 'Review the uncommitted changes in this git repository: staged, unstaged and untracked (see `git status`, `git diff HEAD` and the untracked files).'
-        : `Review the changes this working tree makes against ${scope.base}: the commits since this branch left it and the uncommitted changes, staged, unstaged and untracked (see \`git diff ${scope.mergeBase}\`, \`git status\` and the untracked files).`
-      : `Review the changes ${reviewer === 'claude' ? 'on standard input' : 'at the end of this message'}: the diff of this working tree against ${scope.kind === 'uncommitted' ? 'HEAD (the uncommitted changes)' : `where it left ${scope.base}`}, then the untracked files it adds. Read the repository's files for context and for the untracked files' content.`,
-    ...(reviewer === 'agy' ? [`The repository is ${root}; its paths below are relative to it. You have only tools that read files: no command runs.`] : []),
+    `Review the captured changes ${reviewer === 'claude' ? 'on standard input' : 'at the end of this message'}: the diff of this working tree against ${scope.kind === 'uncommitted' ? 'HEAD (the uncommitted changes)' : `where it left ${scope.base}, including its commits and uncommitted edits`}, then the untracked files it adds. Read the repository's files for context and for the untracked files' content. The captured diff defines this review; later edits do not belong to it.`,
+    ...(reviewer !== 'claude' ? [`The repository is ${root}; its paths below are relative to it. ${reviewer === 'agy' ? 'You have only tools that read files: no command runs.' : 'Use only read-only operations for context.'}`] : []),
     'Report defects only: correctness bugs, broken edge cases, security problems, and changes that break callers. No style nits.',
     'Not defects: over-engineering or YAGNI, design or naming preferences, missing abstractions, and failures that need an input or state the code shows cannot occur. Report only what you can trace through the code.',
     ...intentLines(intent),
@@ -121,8 +117,8 @@ const CODEX_MODEL = 'gpt-6.1-sol'
 const EFFORT = 'medium'
 
 // How much of the diff each is handed, in UTF-8 bytes; more is cut, and the reviewer reads the files for the rest.
-// agy's travels in one argument, and Linux holds one argument to 128 KiB (macOS all of them to 1 MB).
-export const MAX_INPUT: Record<'claude' | 'agy', number> = { claude: 1_000_000, agy: 100_000 }
+// codex's and agy's travel in one argument, and Linux holds one argument to 128 KiB.
+export const MAX_INPUT: Record<Reviewer, number> = { claude: 1_000_000, codex: 100_000, agy: 100_000 }
 
 const encoder = new TextEncoder()
 const bytes = (text: string) => encoder.encode(text).length
@@ -144,7 +140,7 @@ export const cutToBytes = (text: string, max: number) => {
 const CUT_NOTE = '\n… (cut here: the rest of the diff is not shown, so changes and removed lines past this point are unseen)'
 
 /**
- * The diff as claude and agy read it, and whether it had to be cut. Neither runs commands: an allow list such
+ * The captured diff each reviewer reads, and whether it had to be cut. claude and agy run no commands: an allow list such
  * as `git diff` still lets `git diff --output=<file>` write, and a person's settings may auto-allow commands.
  */
 export const diffInput = (handed: Handed, max: number): { text: string; isCut: boolean } => {
@@ -169,10 +165,10 @@ export const AGY_AGENT = 'review_mods'
  * agy with a tool that needs asking ends its print-mode turn unanswered at the first such call, and with
  * `--mode plan` it stops at its plan. `-p` comes last, so the prompt is never read as an option's value.
  */
-export const reviewArgv = (reviewer: Reviewer, scope: Scope, schemaPath: string, handed?: { root: string; text: string }, intent?: Intent): string[] => {
+export const reviewArgv = (reviewer: Reviewer, scope: Scope, schemaPath: string, handed: { root: string; text: string }, intent?: Intent): string[] => {
   switch (reviewer) {
     case 'codex':
-      return ['codex', 'exec', '--sandbox', 'read-only', '--json', '--ephemeral', '--output-schema', schemaPath, '-m', CODEX_MODEL, '-c', `model_reasoning_effort="${EFFORT}"`, reviewPrompt(scope, reviewer, '', intent)]
+      return ['codex', 'exec', '--sandbox', 'read-only', '--json', '--ephemeral', '--output-schema', schemaPath, '-m', CODEX_MODEL, '-c', `model_reasoning_effort="${EFFORT}"`, `${reviewPrompt(scope, reviewer, handed.root, intent)}\n\n${handed.text}`]
     case 'claude':
       return [
         'claude',
@@ -206,19 +202,14 @@ export const reviewArgv = (reviewer: Reviewer, scope: Scope, schemaPath: string,
         '--agent',
         AGY_AGENT,
         '--add-dir',
-        handed?.root ?? '',
+        handed.root,
         '--sandbox',
         '--effort',
         EFFORT,
         '-p',
-        `${reviewPrompt(scope, reviewer, handed?.root, intent)}\n\n${handed?.text ?? ''}`,
+        `${reviewPrompt(scope, reviewer, handed.root, intent)}\n\n${handed.text}`,
       ]
   }
-}
-
-export const parseShortstat = (text: string) => {
-  const num = (re: RegExp) => Number(re.exec(text)?.[1] ?? 0)
-  return { files: num(/(\d+) files? changed/), insertions: num(/(\d+) insertions?/), deletions: num(/(\d+) deletions?/) }
 }
 
 // FNV-1a: the key only tells one diff from another, it guards nothing.
