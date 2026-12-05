@@ -1,21 +1,76 @@
-import type { On } from 'claude-code'
+import type { On, PluginState } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import type { RuleBook } from '../types'
-import { addHits, candidatesOf, dismiss, emptyBook, fromStore, observe, promote, sectionText } from '../hooks/rules'
+import type { RuleBatch, RuleBook } from '../types'
+import { addHits, APPLIED_SESSIONS_KEPT, applyBatch, candidatesOf, dismiss, emptyBook, fromStore, observe, promote, sectionText } from '../hooks/rules'
+import { STORE_UPDATE_ATTEMPTS } from '../hooks/store'
 
 type Detectors = {
-  latest?: { status: string; turnId?: string }
-  violations?: { rule: string; quote: string; why: string }[]
-  isFlagged?: boolean
-  guard?: { id: string; at: number; path: string; findings: { kind: string; path: string; before?: string; after?: string }[]; isReviewed: boolean }[]
-  muted?: string[]
+  latest?: PluginState['self-audit']['latest']
+  violations?: PluginState['self-audit']['violations']
+  isFlagged?: PluginState['done-gate']['isFlagged']
+  guard?: PluginState['assertion-guard']['entries']
+  muted?: PluginState['hit-rate']['muted']
 }
 
 // The world beneath the plugin: the detectors' state as `d` holds it now, a store, a clock and a session id.
-function world(on: On, d: Detectors, store: Record<string, unknown> = {}, sessionId = 'session-1'): void {
-  mock.store(on, store)
+function world(on: On, d: Detectors, store: Record<string, unknown> = {}, sessionId = 'session-1') {
+  const writes: {
+    beforeWrite?: (value: unknown) => unknown
+    afterWrite?: (value: unknown) => unknown
+    beforeTool?: () => Promise<void>
+    failNextRead: boolean
+    failNextWrite: boolean
+    loseNextReply: boolean
+    conflictsLeft: number
+    attempts: number
+    logs: string[]
+  } = {
+    failNextRead: false, failNextWrite: false, loseNextReply: false, conflictsLeft: 0, attempts: 0, logs: [],
+  }
+  const versions = new Map(Object.keys(store).map(key => [key, 1]))
+  on('store.get', ($, e) => {
+    if (writes.failNextRead) {
+      writes.failNextRead = false
+      return { deny: 'store read temporarily unavailable' }
+    }
+    return { value: store[e.key], ...(e.isVersioned ? { version: versions.get(e.key) ?? 0 } : {}) }
+  })
+  on('store.set', ($, e) => {
+    writes.attempts += 1
+    if (writes.failNextWrite) {
+      writes.failNextWrite = false
+      return { deny: 'store write temporarily unavailable' }
+    }
+    if (writes.beforeWrite !== undefined) {
+      const change = writes.beforeWrite
+      delete writes.beforeWrite
+      store[e.key] = change(store[e.key])
+      versions.set(e.key, (versions.get(e.key) ?? 0) + 1)
+    }
+    if (writes.conflictsLeft > 0) {
+      writes.conflictsLeft -= 1
+      versions.set(e.key, (versions.get(e.key) ?? 0) + 1)
+    }
+    if (e.ifVersion !== undefined && e.ifVersion !== (versions.get(e.key) ?? 0)) {
+      return { value: { isSet: false, version: versions.get(e.key) ?? 0 } }
+    }
+    store[e.key] = e.value
+    const version = (versions.get(e.key) ?? 0) + 1
+    versions.set(e.key, version)
+    if (writes.loseNextReply) {
+      writes.loseNextReply = false
+      return { deny: 'store write response temporarily unavailable' }
+    }
+    if (writes.afterWrite !== undefined) {
+      const change = writes.afterWrite
+      delete writes.afterWrite
+      store[e.key] = change(e.value)
+      versions.set(e.key, version + 1)
+    }
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version } }
+  })
   mock.clock(on, { now: 1_000 })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.end', ($, e) => ({ sessionId: e.sessionId }))
@@ -23,7 +78,15 @@ function world(on: On, d: Detectors, store: Record<string, unknown> = {}, sessio
   on('command.register', ($, e) => ({ value: { command: e.name } }))
   on('prompt.submit', ($, e) => ({ text: e.text }))
   on('turn.complete', ($, e) => ({ text: e.answer }))
+  on('tool.call', async () => {
+    await writes.beforeTool?.()
+    return { result: { text: 'ok' } }
+  })
   on('ui.toast', () => ({ value: undefined }))
+  on('ui.log', ($, e) => {
+    writes.logs.push(e.text)
+    return { value: undefined }
+  })
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'You are Claude Code.', scope: 'shared' as const }] }))
   on('state.get', ($, e, next) => {
     const now: Record<string, unknown> = {
@@ -34,8 +97,9 @@ function world(on: On, d: Detectors, store: Record<string, unknown> = {}, sessio
       'hit-rate.muted': d.muted,
     }
     const name = `${e.plugin}.${e.key}`
-    return name in now ? ({ value: { value: now[name], version: 1 } } as never) : next(e)
+    return name in now ? { value: { value: now[name], version: 1 } } : next(e)
   })
+  return writes
 }
 
 const START = { cwd: '/proj', surface: 'terminal', isInteractive: true } as const
@@ -105,7 +169,36 @@ describe('counting', () => {
     const back = fromStore({ counts: { 'self-audit:R3': { n: 'x', sessions: [1, 's'], examples: [null, { quote: 'q' }] } }, promoted: { r: 5 }, dismissed: [1, 'd'] })
     expect(back.counts['self-audit:R3']).toEqual({ n: 0, sessions: ['s'], examples: [{ quote: 'q', why: '', at: 0 }], lastAt: 0 })
     expect(back.promoted).toEqual({})
-    expect(back.dismissed).toEqual(['d'])
+    expect(back.dismissed).toEqual([])
+  })
+
+  test('a persisted invalid rule cannot become a standing instruction', () => {
+    const back = fromStore(JSON.parse('{"counts":{"toString":{"n":20,"sessions":["s"]}},"promoted":{"constructor":{"at":1},"__proto__":{"at":2}},"dismissed":["toString","self-audit:R3"]}'))
+    expect(back.counts).toEqual({})
+    expect(back.promoted).toEqual({})
+    expect(back.dismissed).toEqual(['self-audit:R3'])
+    expect(sectionText(back)).toBeNull()
+  })
+
+  test('legacy books keep their counts and a batch survives a serialized retry without duplication', () => {
+    const legacy = recurring()
+    const migrated = fromStore({ counts: legacy.counts, promoted: legacy.promoted, dismissed: legacy.dismissed })
+    const batch: RuleBatch = { sessionId: 's3', sequence: 1, at: 10, hits: [{ rule: 'self-audit:R3' }], seen: SEEN }
+    const saved = applyBatch(migrated, batch)
+    expect(saved.counts['self-audit:R3']?.n).toBe(4)
+    const restored = fromStore(JSON.parse(JSON.stringify(saved)))
+    expect(applyBatch(restored, batch)).toEqual(restored)
+    expect(applyBatch(restored, { ...batch, sequence: 2 }).counts['self-audit:R3']?.n).toBe(5)
+  })
+
+  test('batch receipts stay bounded while all historical counts remain', () => {
+    let book = emptyBook()
+    for (let i = 0; i < APPLIED_SESSIONS_KEPT + 2; i++) {
+      book = applyBatch(book, { sessionId: `s${i}`, sequence: 1, at: i, hits: [{ rule: 'done-gate:unverified' }], seen: SEEN })
+    }
+    expect(Object.keys(book.applied)).toHaveLength(APPLIED_SESSIONS_KEPT)
+    expect(book.applied.s0).toBeUndefined()
+    expect(book.counts['done-gate:unverified']?.n).toBe(APPLIED_SESSIONS_KEPT + 2)
   })
 })
 
@@ -167,6 +260,118 @@ describe('in a session', () => {
     world(on, {})
     await $.session.start(START)
     expect(await run($, 'promote zukan:recall')).toContain('扱えるルールではありません')
+    for (const name of ['toString', 'constructor', '__proto__']) {
+      expect(await run($, `promote ${name}`)).toContain('扱えるルールではありません')
+    }
+  })
+
+  test('a later writer that already includes this finding does not count it twice', ON, async ($, on) => {
+    const store: Record<string, unknown> = {}
+    const writes = world(on, { latest: { status: 'audited', turnId: 'a' }, violations: [R3] }, store)
+    writes.afterWrite = value => addHits(fromStore(value), [{ rule: 'done-gate:unverified' }], 'session-2', 2_000)
+    await $.session.start(START)
+    await type($)
+    const kept = fromStore(store.book)
+    expect(kept.counts['self-audit:R3']?.n).toBe(1)
+    expect(kept.counts['done-gate:unverified']?.n).toBe(1)
+  })
+
+  test('a stale version is rejected and the retry preserves both sessions\' findings', ON, async ($, on) => {
+    const store: Record<string, unknown> = {}
+    const writes = world(on, { latest: { status: 'audited', turnId: 'a' }, violations: [R3] }, store)
+    writes.beforeWrite = value => addHits(fromStore(value), [{ rule: 'self-audit:R3' }], 'session-2', 2_000)
+    await $.session.start(START)
+    await type($)
+    const kept = fromStore(store.book).counts['self-audit:R3']
+    expect(kept?.n).toBe(2)
+    expect(kept?.sessions.sort()).toEqual(['session-1', 'session-2'])
+    expect(writes.attempts).toBe(2)
+  })
+
+  for (const failure of ['failNextRead', 'failNextWrite', 'loseNextReply'] as const) {
+    test(`a ${failure} keeps the finding pending and a retry counts it exactly once`, ON, async ($, on) => {
+      const store: Record<string, unknown> = {}
+      const d: Detectors = { latest: { status: 'audited', turnId: 'a' }, violations: [R3] }
+      const writes = world(on, d, store)
+      await $.session.start(START)
+      writes[failure] = true
+      await type($)
+      expect(writes.logs.join('\n')).toContain('temporarily unavailable')
+      d.latest = { status: 'audited', turnId: 'b' }
+      await type($)
+      await type($)
+      expect(fromStore(store.book).counts['self-audit:R3']?.n).toBe(2)
+    })
+  }
+
+  test('repeated contention leaves the batch pending until a later sweep can commit it', ON, async ($, on) => {
+    const store: Record<string, unknown> = {}
+    const d: Detectors = { latest: { status: 'audited', turnId: 'a' }, violations: [R3] }
+    const writes = world(on, d, store)
+    await $.session.start(START)
+    writes.conflictsLeft = STORE_UPDATE_ATTEMPTS
+    await type($)
+    expect(writes.attempts).toBe(STORE_UPDATE_ATTEMPTS)
+    expect(writes.logs.join('\n')).toContain(`could not be confirmed after ${STORE_UPDATE_ATTEMPTS} conflicts`)
+    expect(fromStore(store.book).counts['self-audit:R3']).toBeUndefined()
+    expect(await run($)).toContain('まだ数えた指摘はありません')
+    d.latest = { status: 'audited', turnId: 'b' }
+    await type($)
+    await type($)
+    expect(fromStore(store.book).counts['self-audit:R3']?.n).toBe(2)
+  })
+
+  test('simultaneous sweeps count an observation once', ON, async ($, on) => {
+    const store: Record<string, unknown> = {}
+    world(on, { latest: { status: 'audited', turnId: 'a' }, violations: [R3] }, store)
+    await $.session.start(START)
+    await Promise.all([type($), type($)])
+    expect(fromStore(store.book).counts['self-audit:R3']?.n).toBe(1)
+  })
+
+  test('simultaneous tool completions count a detector observation once', ON, async ($, on) => {
+    const store: Record<string, unknown> = {}
+    const writes = world(on, { latest: { status: 'audited', turnId: 'a' }, violations: [R3] }, store)
+    let entered = 0
+    let release: (() => void) | undefined
+    const together = new Promise<void>(resolve => { release = resolve })
+    writes.beforeTool = async () => {
+      entered += 1
+      if (entered === 2) release?.()
+      await together
+    }
+    await $.session.start(START)
+    await Promise.all([
+      $.tool.call({ tool: 'Bash', command: 'printf first' }),
+      $.tool.call({ tool: 'Bash', command: 'printf second' }),
+    ])
+    expect(entered).toBe(2)
+    expect(fromStore(store.book).counts['self-audit:R3']?.n).toBe(1)
+  })
+
+  test('a resumed session starts after its stored batch number', ON, async ($, on) => {
+    const existing = applyBatch(emptyBook(), { sessionId: 'session-1', sequence: 7, at: 1, hits: [{ rule: 'self-audit:R3' }], seen: SEEN })
+    const store: Record<string, unknown> = { book: existing }
+    world(on, { latest: { status: 'audited', turnId: 'b' }, violations: [R3] }, store)
+    await $.session.start(START)
+    await type($)
+    const kept = fromStore(store.book)
+    expect(kept.counts['self-audit:R3']?.n).toBe(2)
+    expect(kept.applied['session-1']).toBe(8)
+  })
+
+  test('a passed check followed by another unverified edit counts a new flag episode', ON, async ($, on) => {
+    const store: Record<string, unknown> = {}
+    const d: Detectors = { isFlagged: true }
+    world(on, d, store)
+    await $.session.start(START)
+    await type($)
+    d.isFlagged = false
+    await $.tool.call({ tool: 'Bash', command: 'npm test' })
+    await $.tool.call({ tool: 'Edit', file_path: '/proj/a.ts', old_string: 'a', new_string: 'b' })
+    d.isFlagged = true
+    await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' })
+    expect(fromStore(store.book).counts['done-gate:unverified']?.n).toBe(2)
   })
 
   test('off, nothing is counted and nothing reaches the prompt', { options: { enabled: false } }, async ($, on) => {

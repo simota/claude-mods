@@ -39,6 +39,35 @@ export type HitAudit = { turnId: string; rules: string[] }
 /** A recalled zukan fix waiting for the error to be got past. */
 export type HitRecall = { key: string; failed: string; suggested: string; openedAt: number }
 
+/** One owner for detector observations; claiming a finding also queues its verdict. */
+export type HitHoldings = {
+  doneGate: HitDoneGate
+  assertions: Record<string, HitAssertion>
+  seen: string[]
+  audit: HitAudit | null
+  recalls: Record<string, HitRecall>
+  turn: number
+  /** The latest observed detector revisions; a delayed scope snapshot must not rewind them. */
+  sources: { audit: number; guard: number; flag: number; pendingErrors: number; fixes: number }
+}
+
+export type HitBook = { version: 1; table: HitTable; applied: Record<string, number> }
+
+/** A settled observation retained for retry until both storage and session state acknowledge it. */
+export type HitBatch = {
+  sessionId: string
+  sequence: number
+  verdicts: HitVerdict[]
+}
+
+export type HitTracker = {
+  holdings: HitHoldings
+  nextBatch: number
+  pending: HitBatch[]
+  table: HitTable
+  last: HitVerdict[]
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'hit-rate': {
@@ -56,6 +85,8 @@ declare module 'claude-code' {
       turn: number
       /** The latest verdicts of this session, newest last. */
       last: HitVerdict[]
+      /** Owns observations and their outbox atomically; the fields above remain public mirrors. */
+      tracker: HitTracker
     }
   }
 }

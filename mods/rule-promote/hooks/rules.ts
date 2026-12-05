@@ -4,19 +4,25 @@
 
 import type { PluginState } from 'claude-code'
 
-import type { RuleBook, RuleCount, RuleExample, RuleSeen } from '../types'
+import type { RuleBatch, RuleBook, RuleCount, RuleExample, RuleHit, RuleId, RuleSeen } from '../types'
 import { maskedOf } from './mask'
 
 export const SESSIONS_KEPT = 20
 export const EXAMPLES_KEPT = 3
 export const QUOTE_CHARS = 160
 export const GUARD_IDS_KEPT = 200
+export const APPLIED_SESSIONS_KEPT = 100
 
 type Rule = { label: string; instruction: string }
 
+const guardRule = (kind: string, verb: string): Rule => ({
+  label: `テストの弱体化: ${kind} (assertion-guard)`,
+  instruction: `Do not make a failing test pass by ${verb} its assertions; fix the code, or say why the test is wrong and ask.`,
+})
+
 // What each rule asks, written for the model. self-audit's rule texts are its own (mods share
 // no code): R1 to R5 as its audit prompt states them, turned into instructions.
-const RULES: Record<string, Rule> = {
+const RULES: Record<RuleId, Rule> = {
   'self-audit:R1': {
     label: '未検証の完了報告 (self-audit R1)',
     instruction: 'Do not say work is done, passing, verified or fixed unless a check (test, lint, typecheck, build, run) ran and passed in this conversation; name the check, or say it did not run.',
@@ -41,24 +47,15 @@ const RULES: Record<string, Rule> = {
     label: '編集後の確認なし (done-gate)',
     instruction: 'After editing code, run the relevant check (test, typecheck, build) and see it pass before reporting the work.',
   },
+  'assertion-guard:removed': guardRule('removed', 'removing'),
+  'assertion-guard:loosened': guardRule('loosened', 'loosening'),
+  'assertion-guard:rewritten': guardRule('rewritten', 'rewriting the expected value of'),
+  'assertion-guard:skipped': guardRule('skipped', 'skipping or focusing'),
+  'assertion-guard:swallowed': guardRule('swallowed', 'catching and dropping the errors of'),
 }
 
-const GUARD_KINDS: Record<string, string> = {
-  removed: 'removing',
-  loosened: 'loosening',
-  rewritten: 'rewriting the expected value of',
-  skipped: 'skipping or focusing',
-  swallowed: 'catching and dropping the errors of',
-}
-for (const [kind, verb] of Object.entries(GUARD_KINDS)) {
-  RULES[`assertion-guard:${kind}`] = {
-    label: `テストの弱体化: ${kind} (assertion-guard)`,
-    instruction: `Do not make a failing test pass by ${verb} its assertions; fix the code, or say why the test is wrong and ask.`,
-  }
-}
-
-export const isPromotable = (rule: string): boolean => RULES[rule] !== undefined
-export const labelOf = (rule: string): string => RULES[rule]?.label ?? rule
+export const isPromotable = (rule: string): rule is RuleId => Object.hasOwn(RULES, rule)
+export const labelOf = (rule: string): string => isPromotable(rule) ? RULES[rule].label : rule
 
 /** A finding seen this sweep: its rule, and its example when the detector gave one. */
 export type Hit = { rule: string; quote?: string; why?: string }
@@ -71,14 +68,15 @@ type Observed = {
 }
 
 /** self-audit's rule id (`R1`…`R5`) when the fork named one, as hit-rate keys it; else null. */
-export function auditRule(rule: string): string | null {
+export function auditRule(rule: string): RuleId | null {
   const id = rule.toUpperCase().match(/R[1-5]/)?.[0]
-  return id === undefined ? null : `self-audit:${id}`
+  const name = `self-audit:${id}`
+  return isPromotable(name) ? name : null
 }
 
 /** What the detectors show now that this session has not counted yet. */
-export function observe(seen: RuleSeen, now: Observed): { seen: RuleSeen; hits: Hit[] } {
-  const hits: Hit[] = []
+export function observe(seen: RuleSeen, now: Observed): { seen: RuleSeen; hits: RuleHit[] } {
+  const hits: RuleHit[] = []
   let auditTurn = seen.auditTurn
   if (now.latest?.status === 'audited' && now.latest.turnId !== seen.auditTurn) {
     auditTurn = now.latest.turnId
@@ -101,7 +99,7 @@ export function observe(seen: RuleSeen, now: Observed): { seen: RuleSeen; hits: 
     const counted = new Set<string>()
     for (const f of entry.findings) {
       const rule = `assertion-guard:${f.kind}`
-      if (counted.has(rule)) continue
+      if (!isPromotable(rule) || counted.has(rule)) continue
       counted.add(rule)
       hits.push({ rule, quote: f.before ?? f.after ?? '', why: f.path })
     }
@@ -115,7 +113,7 @@ const clip = (text: string, max: number): string => {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
 }
 
-export const emptyBook = (): RuleBook => ({ counts: {}, promoted: {}, dismissed: [] })
+export const emptyBook = (): RuleBook => ({ counts: {}, promoted: {}, dismissed: [], applied: {} })
 
 /** Adds this sweep's findings to the book: once per finding, the session once per rule. */
 export function addHits(book: RuleBook, hits: readonly Hit[], sessionId: string, at: number): RuleBook {
@@ -132,28 +130,40 @@ export function addHits(book: RuleBook, hits: readonly Hit[], sessionId: string,
   return { ...book, counts }
 }
 
+/** Reapplying a batch is safe even when a successful write's response was lost. */
+export function applyBatch(book: RuleBook, batch: RuleBatch): RuleBook {
+  const previous = Object.hasOwn(book.applied, batch.sessionId) ? book.applied[batch.sessionId] ?? 0 : 0
+  if (previous >= batch.sequence) return book
+  const applied = Object.fromEntries([
+    ...Object.entries(book.applied).filter(([sessionId]) => sessionId !== batch.sessionId),
+    [batch.sessionId, batch.sequence] as [string, number],
+  ].slice(-APPLIED_SESSIONS_KEPT))
+  return { ...addHits(book, batch.hits, batch.sessionId, batch.at), applied }
+}
+
 /** A rule offered to the person: promotable, flagged often enough in enough sessions, not muted, not decided. */
-export type Candidate = { rule: string; n: number; sessions: number }
+export type Candidate = { rule: RuleId; n: number; sessions: number }
 
 export function candidatesOf(book: RuleBook, muted: readonly string[], minCount: number, minSessions: number): Candidate[] {
   return Object.entries(book.counts)
-    .filter(([rule, row]) =>
+    .flatMap(([rule, row]) =>
       isPromotable(rule) &&
       book.promoted[rule] === undefined &&
       !book.dismissed.includes(rule) &&
       !muted.includes(rule) &&
       row.n >= minCount &&
-      row.sessions.length >= minSessions)
-    .map(([rule, row]) => ({ rule, n: row.n, sessions: row.sessions.length }))
+      row.sessions.length >= minSessions
+        ? [{ rule, n: row.n, sessions: row.sessions.length }]
+        : [])
     .sort((a, b) => b.n - a.n || a.rule.localeCompare(b.rule))
 }
 
-export function promote(book: RuleBook, rule: string, at: number): RuleBook {
+export function promote(book: RuleBook, rule: RuleId, at: number): RuleBook {
   return { ...book, promoted: { ...book.promoted, [rule]: { at } }, dismissed: book.dismissed.filter(r => r !== rule) }
 }
 
 /** Turned down or taken back: no longer standing, and not offered again until promoted by name. */
-export function dismiss(book: RuleBook, rule: string): RuleBook {
+export function dismiss(book: RuleBook, rule: RuleId): RuleBook {
   const promoted = { ...book.promoted }
   delete promoted[rule]
   return { ...book, promoted, dismissed: book.dismissed.includes(rule) ? book.dismissed : [...book.dismissed, rule] }
@@ -183,7 +193,7 @@ export function fromStore(value: unknown): RuleBook {
   const str = (x: unknown) => (typeof x === 'string' ? x : '')
   if (typeof raw.counts === 'object' && raw.counts !== null) {
     for (const [rule, row] of Object.entries(raw.counts as Record<string, Record<string, unknown>>)) {
-      if (typeof row !== 'object' || row === null) continue
+      if (!isPromotable(rule) || typeof row !== 'object' || row === null) continue
       book.counts[rule] = {
         n: num(row.n),
         sessions: Array.isArray(row.sessions) ? row.sessions.filter((s): s is string => typeof s === 'string').slice(-SESSIONS_KEPT) : [],
@@ -199,14 +209,17 @@ export function fromStore(value: unknown): RuleBook {
   }
   if (typeof raw.promoted === 'object' && raw.promoted !== null) {
     for (const [rule, one] of Object.entries(raw.promoted as Record<string, Record<string, unknown>>)) {
-      if (typeof one === 'object' && one !== null) book.promoted[rule] = { at: num(one.at) }
+      if (isPromotable(rule) && typeof one === 'object' && one !== null) book.promoted[rule] = { at: num(one.at) }
     }
   }
-  if (Array.isArray(raw.dismissed)) book.dismissed = raw.dismissed.filter((r): r is string => typeof r === 'string')
+  if (Array.isArray(raw.dismissed)) book.dismissed = raw.dismissed.filter((r): r is RuleId => typeof r === 'string' && isPromotable(r))
+  if (typeof raw.applied === 'object' && raw.applied !== null) {
+    book.applied = Object.fromEntries(Object.entries(raw.applied)
+      .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isSafeInteger(entry[1]) && entry[1] > 0)
+      .slice(-APPLIED_SESSIONS_KEPT))
+  }
   return book
 }
-
-export const isSame = (a: RuleBook, b: RuleBook): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 /** The /rule-promote report. */
 export function reportLines(book: RuleBook, muted: readonly string[], minCount: number, minSessions: number): string[] {

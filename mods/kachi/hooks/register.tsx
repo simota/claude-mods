@@ -5,6 +5,7 @@ import type { Band, CheckRecord, Edits, Locale, Tier } from '../types'
 
 import type { Classified } from './win'
 import type { BashOutcome, Globs } from './win'
+import { completionOf, editClock } from './execution'
 import { FRAME_MS, aliveText, classifyOrIgnore, compileGlobs, credit, editsOf, framesFor, isTestPath, localeOf, orNone, resolvePath, scanCommand, stampText, step, sweepFrame, withReceipt } from './win'
 
 // Long enough ago that every cooldown has passed; plain JSON, as -Infinity is not.
@@ -15,7 +16,7 @@ const edits = atom({ plugin: 'kachi', key: 'edits' } as const, { seq: 0, codeSeq
 const verifiedSeq = atom({ plugin: 'kachi', key: 'verifiedSeq' } as const, -1)
 const commitTick = atom({ plugin: 'kachi', key: 'commitTick' } as const, { at: NEVER, seq: 0 })
 const lastClipAt = atom({ plugin: 'kachi', key: 'lastClipAt' } as const, NEVER)
-const band = atom({ plugin: 'kachi', key: 'band' } as const, null as Band | null)
+const bandRef = { plugin: 'kachi', key: 'band' } as const
 const wins = atom({ plugin: 'kachi', key: 'wins' } as const, {} as Record<string, string>)
 const nextId = atom({ plugin: 'kachi', key: 'nextId' } as const, 0)
 const announced = atom({ plugin: 'kachi', key: 'announced' } as const, [] as string[])
@@ -46,6 +47,34 @@ let sweep: { id: number; frame: number; timer?: Timer } | undefined
 let site: { requestId: string; columns: number } | undefined
 let linger: Timer | undefined
 
+// This module owns every band write. A hook's state.get can retain an older
+// scope snapshot, so only a newer state version may replace the cached band.
+// A reload starts empty and reads the persisted stamp once.
+let bandSnapshot: { value: Band | null; version: number } | undefined
+let bandRead: Promise<Band | null> | undefined
+const rememberBand = (value: Band | null, version: number): Band | null => {
+  if (bandSnapshot === undefined || version >= bandSnapshot.version) bandSnapshot = { value, version }
+  return bandSnapshot.value
+}
+const readBand = ($: EngineInterface) => {
+  if (bandSnapshot !== undefined) return Promise.resolve(bandSnapshot.value)
+  bandRead ??= $.state.get(bandRef)
+    .then(held => rememberBand(held.value ?? null, held.version))
+    .finally(() => { bandRead = undefined })
+  return bandRead
+}
+async function changeBand($: EngineInterface, change: (value: Band | null) => Band | null) {
+  // Match atom.update's retry bound, but retain the accepted write's version:
+  // its value-only result cannot prevent an older scope read refilling the cache.
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const held = await $.state.get(bandRef)
+    const value = change(held.value ?? null)
+    const wrote = await $.state.set(bandRef, value, { ifVersion: held.version })
+    if (wrote.isSet) return rememberBand(value, wrote.version)
+  }
+  throw new Error('kachi: band update conflicted 64 times; the change remains uncommitted')
+}
+
 function stopSweep(): void {
   sweep?.timer?.cancel()
   sweep = undefined
@@ -71,7 +100,7 @@ async function localeFor($: EngineInterface, config: Config): Promise<Locale> {
 /** Takes the band down, and stops its motion, when it still shows the win `id`. */
 async function takeDown($: EngineInterface, id: number): Promise<void> {
   if (sweep?.id === id) stopSweep()
-  await update($, band, shown => (shown?.id === id ? null : shown))
+  await changeBand($, shown => (shown?.id === id ? null : shown))
 }
 
 function startSweep($: EngineInterface, id: number, tier: Tier): void {
@@ -84,7 +113,7 @@ function startSweep($: EngineInterface, id: number, tier: Tier): void {
     run.frame += 1
     if (run.frame >= total) {
       stopSweep()
-      void update($, band, shown => (shown?.id === id ? { ...shown, phase: 'stamp' as const } : shown))
+      void changeBand($, shown => (shown?.id === id ? { ...shown, phase: 'stamp' as const } : shown))
       return
     }
     if (site !== undefined) void $.ui.blit({ requestId: site.requestId, key: 'sweep', cells: sweepFrame(site.columns, tier, run.frame) })
@@ -107,11 +136,16 @@ async function celebrate($: EngineInterface, config: Config, win: Win, toolUseId
   const receipt = win.receipt
   if (receipt !== undefined) await update($, wins, all => withReceipt(all, toolUseId, receipt))
   // A second win while the stamp shows only upgrades it, and only to a higher tier.
-  const shown = await read($, band)
+  const shown = await readBand($)
   if (shown !== null && win.tier <= shown.tier) return
   const id = await update($, nextId, n => n + 1)
   const isSweep = config.hasMotion && win.tier >= 2
-  await update($, band, () => ({ id, tier: win.tier, kind: win.kind, key: win.key, label: win.label, where: win.where, phase: isSweep ? 'sweep' : 'stamp', locale }))
+  const published = await changeBand($, current => current !== null && win.tier <= current.tier
+    ? current
+    : { id, tier: win.tier, kind: win.kind, key: win.key, label: win.label, where: win.where, phase: isSweep ? 'sweep' : 'stamp', locale })
+  // A higher tier may have arrived between the read and conditional write, or
+  // before this hook resumed. Only the current band's owner starts its motion.
+  if (published?.id !== id || bandSnapshot?.value?.id !== id) return
   if (isSweep) startSweep($, id, win.tier)
   let isRearmed = false
   await update($, lastClipAt, last => {
@@ -129,8 +163,8 @@ async function countEdit($: EngineInterface, paths: readonly string[], extraTest
   if (code.length > 0) await update($, checks, all => code.reduce(credit, all) as Record<string, CheckRecord>)
 }
 
-async function settle($: EngineInterface, config: Config, classified: Classified, toolUseId: string): Promise<void> {
-  if (classified.kind === 'ignore') return
+async function settle($: EngineInterface, config: Config, classified: Classified, toolUseId: string, isCurrent: () => boolean): Promise<void> {
+  if (classified.kind === 'ignore' || !isCurrent()) return
   const now = await $.clock.now()
   const made = await read($, edits)
   if (classified.kind === 'commit') {
@@ -138,7 +172,7 @@ async function settle($: EngineInterface, config: Config, classified: Classified
     if (!config.hasCommits || made.seq === 0 || (await read($, verifiedSeq)) !== made.seq) return
     let isTick = false
     await update($, commitTick, last => {
-      isTick = last.seq < made.seq && now - last.at >= COMMIT_COOLDOWN_MS
+      isTick = isCurrent() && last.seq < made.seq && now - last.at >= COMMIT_COOLDOWN_MS
       return isTick ? { at: now, seq: made.seq } : last
     })
     if (isTick) await celebrate($, config, { tier: 1, kind: 'commit', key: '', label: classified.sha, where: '' }, toolUseId, now, await localeFor($, config))
@@ -148,6 +182,8 @@ async function settle($: EngineInterface, config: Config, classified: Classified
   // Decided inside the write, so two results settling together are judged one after the other.
   let outcome: ReturnType<typeof step> | undefined
   await update($, checks, all => {
+    outcome = undefined
+    if (!isCurrent()) return all
     outcome = step(all, classified, made, now, locale)
     return outcome.checks
   })
@@ -156,7 +192,7 @@ async function settle($: EngineInterface, config: Config, classified: Classified
   await update($, verifiedSeq, seq => (isGreen ? made.seq : classified.kind === 'fail' ? -1 : seq))
   if (classified.kind === 'fail') {
     // A green the band still names is no longer true: nor is a commit stamp's "still verified".
-    const shown = await read($, band)
+    const shown = await readBand($)
     if (shown !== null && (shown.kind === 'commit' || shown.key === classified.check.key)) await takeDown($, shown.id)
     // The first red of a check this session gets one dim line: kachi is here, and what will make it speak.
     if (outcome.isFirstRed === true) {
@@ -174,6 +210,7 @@ async function settle($: EngineInterface, config: Config, classified: Classified
 }
 
 export const register: Register = (on, options) => {
+  const editing = editClock()
   const config: Config = {
     sound: options.sound === 'quiet' || options.sound === 'off' ? options.sound : 'on',
     hasMotion: options.motion !== 'none',
@@ -183,100 +220,114 @@ export const register: Register = (on, options) => {
   const extraTests = compileGlobs(typeof options.testPaths === 'string' ? options.testPaths : '')
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const ran = await next(e)
-    if (ran.deny !== undefined || e.run_in_background === true) return ran
-    const record = ran.isError === true ? undefined : ran.result
-    const text = ran.text ?? ''
-    const outcome: BashOutcome = {
-      command: e.command,
-      cwd: await $.session.cwd(),
-      isError: ran.isError === true,
-      text,
-      stdout: record?.stdout ?? '',
-      stderr: record?.stderr ?? '',
-      // A long failure reaches the model cut short; the stored error text may still hold its summary.
-      full: typeof ran.result === 'string' && ran.result.length > text.length ? ran.result : undefined,
-      isInterrupted: record?.interrupted === true,
-      isBackground: record?.backgroundTaskId !== undefined || record?.timedOutAfterMs !== undefined,
-      commit: record?.gitOperation?.commit,
+    const cwd = await $.session.cwd()
+    const scanned = orNone(() => scanCommand(e.command, cwd), undefined)
+    const paths = scanned === undefined ? [] : editsOf(e.command, scanned, -1).after
+    const ticket = editing.snapshot()
+    const edit = paths.length === 0 ? undefined : editing.begin()
+    try {
+      const ran = await next(e)
+      if (completionOf(e, ran).kind === 'incomplete') return ran
+      const record = ran.isError === true ? undefined : ran.result
+      const text = ran.text ?? ''
+      const outcome: BashOutcome = {
+        command: e.command,
+        cwd,
+        isError: ran.isError === true,
+        text,
+        stdout: record?.stdout ?? '',
+        stderr: record?.stderr ?? '',
+        // A long failure reaches the model cut short; the stored error text may still hold its summary.
+        full: typeof ran.result === 'string' && ran.result.length > text.length ? ran.result : undefined,
+        isInterrupted: record?.interrupted === true,
+        isBackground: record?.backgroundTaskId !== undefined || record?.timedOutAfterMs !== undefined,
+        commit: record?.gitOperation?.commit,
+      }
+      let classified = scanned === undefined ? IGNORED : classifyOrIgnore(outcome, scanned)
+      // An output too large to inline keeps its summary in the file the host persisted: read it back
+      // only when what came inline gave no count.
+      const persisted = record?.persistedOutputPath
+      if (persisted !== undefined && (record?.persistedOutputSize ?? MAX_PERSISTED + 1) <= MAX_PERSISTED && (classified.kind === 'unread' || (classified.kind === 'fail' && classified.failCount === undefined))) {
+        const full = await $.fs.read(persisted).catch(() => undefined)
+        if (typeof full === 'string' && scanned !== undefined) classified = classifyOrIgnore({ ...outcome, full }, scanned)
+      }
+      const checkIndex = classified.kind === 'pass' || classified.kind === 'fail' || classified.kind === 'unread' ? classified.index : -1
+      // Files the command wrote are edits: those before its check come before its verdict.
+      const written = outcome.isError || scanned === undefined ? { before: [], after: [] } : editsOf(e.command, scanned, checkIndex)
+      await countEdit($, written.before, extraTests)
+      await settle($, config, classified, e.tool_use_id, () => edit === undefined ? editing.isCurrent(ticket) : edit.isCurrent())
+      await countEdit($, written.after, extraTests)
+      return ran
+    } finally {
+      edit?.finish()
     }
-    const scanned = orNone(() => scanCommand(e.command, outcome.cwd), undefined)
-    let classified = scanned === undefined ? IGNORED : classifyOrIgnore(outcome, scanned)
-    // An output too large to inline keeps its summary in the file the host persisted: read it back
-    // only when what came inline gave no count.
-    const persisted = record?.persistedOutputPath
-    if (persisted !== undefined && (record?.persistedOutputSize ?? MAX_PERSISTED + 1) <= MAX_PERSISTED && (classified.kind === 'unread' || (classified.kind === 'fail' && classified.failCount === undefined))) {
-      const full = await $.fs.read(persisted).catch(() => undefined)
-      if (typeof full === 'string' && scanned !== undefined) classified = classifyOrIgnore({ ...outcome, full }, scanned)
-    }
-    const checkIndex = classified.kind === 'pass' || classified.kind === 'fail' || classified.kind === 'unread' ? classified.index : -1
-    // Files the command wrote are edits: those before its check come before its verdict.
-    const written = outcome.isError || scanned === undefined ? { before: [], after: [] } : editsOf(e.command, scanned, checkIndex)
-    await countEdit($, written.before, extraTests)
-    await settle($, config, classified, e.tool_use_id)
-    await countEdit($, written.after, extraTests)
-    return ran
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: EDIT_TOOLS }, async ($, e, next) => {
-    const ran = await next(e)
-    if (ran.deny !== undefined || ran.isError === true) return ran
-    await countEdit($, [resolvePath(await $.session.cwd(), e.tool === 'NotebookEdit' ? e.notebook_path : e.file_path)], extraTests)
-    return ran
+    const edit = editing.begin()
+    try {
+      const ran = await next(e)
+      if (ran.deny !== undefined || ran.isError === true) return ran
+      await countEdit($, [resolvePath(await $.session.cwd(), e.tool === 'NotebookEdit' ? e.notebook_path : e.file_path)], extraTests)
+      return ran
+    } finally {
+      edit.finish()
+    }
   }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
-    if (e.isMeta !== true && (await read($, band)) !== null) {
+    if (e.isMeta !== true && (await readBand($)) !== null) {
       stopSweep()
       linger?.cancel()
       linger = undefined
-      await update($, band, () => null)
+      await changeBand($, () => null)
     }
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {
-    const shown = e.agentId === undefined ? await read($, band) : null
+    const shown = e.agentId === undefined ? await readBand($) : null
     if (shown !== null) {
       linger?.cancel()
       const id = shown.id
       linger = $.clock.after(LINGER_MS, () => {
         linger = undefined
-        void update($, band, now => (now?.id === id ? null : now))
+        void changeBand($, now => (now?.id === id ? null : now))
       })
     }
     return next(e)
   })
 
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey) return next(e)
-    const shown = await read($, band)
-    if (shown === null) return next(e)
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+    if (e.props.hasSurvey || bandSnapshot?.value === null) return next(e)
+    return readBand($).then(async shown => {
+      if (shown === null) return next(e)
 
-    // Stack this row above what the plugins beneath and the engine draw, rather than in its place.
-    const below = await next(e)
-    const { Box, Text } = $.ui.resolve(e)
-    const columns = e.props.bodyColumns
-    const run = sweep
-    if (e.surface === 'terminal' && shown.phase === 'sweep' && columns >= NARROW_COLUMNS && run?.id === shown.id) {
-      const { Raster } = $.ui.resolve(e)
-      const width = Math.min(columns, MAX_RASTER_COLUMNS)
-      site = { requestId: e.requestId, columns: width }
+      // Stack this row above what the plugins beneath and the engine draw, rather than in its place.
+      const below = await next(e)
+      const { Box, Text } = $.ui.resolve(e)
+      const columns = e.props.bodyColumns
+      const run = sweep
+      if (e.surface === 'terminal' && shown.phase === 'sweep' && columns >= NARROW_COLUMNS && run?.id === shown.id) {
+        const { Raster } = $.ui.resolve(e)
+        const width = Math.min(columns, MAX_RASTER_COLUMNS)
+        site = { requestId: e.requestId, columns: width }
+        return (
+          <Box flexDirection="column">
+            <Raster key="sweep" columns={width} rows={1} cells={sweepFrame(width, shown.tier, run.frame)} />
+            {below}
+          </Box>
+        )
+      }
       return (
         <Box flexDirection="column">
-          <Raster key="sweep" columns={width} rows={1} cells={sweepFrame(width, shown.tier, run.frame)} />
+          <Text key="stamp" color={COLOR[shown.tier]} bold={shown.tier === 4} wrap="truncate-end">
+            {stampText(shown, columns)}
+          </Text>
           {below}
         </Box>
       )
-    }
-    return (
-      <Box flexDirection="column">
-        <Text key="stamp" color={COLOR[shown.tier]} bold={shown.tier === 4} wrap="truncate-end">
-          {stampText(shown, columns)}
-        </Text>
-        {below}
-      </Box>
-    )
+    })
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'ToolResult', props: { tool: 'Bash' } }, async ($, e, next) => {

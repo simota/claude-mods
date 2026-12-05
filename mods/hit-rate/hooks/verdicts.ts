@@ -174,8 +174,6 @@ export function fromStore(value: unknown): HitTable {
   return table
 }
 
-export const isSame = (a: HitTable, b: HitTable): boolean => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort())
-
 export const DEFAULT_THRESHOLD = 0.5
 
 /**

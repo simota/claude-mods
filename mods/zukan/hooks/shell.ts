@@ -284,7 +284,7 @@ export function parse(command: string): Parsed {
       i += op.length
       continue
     }
-    const op = OPERATOR.exec(command.slice(i))
+    const op = ch === '&' || ch === '|' || ch === ';' || ch === '\n' ? OPERATOR.exec(command.slice(i)) : null
     if (op !== null) {
       endCommand(op[0] as Op)
       i += op[0].length
@@ -398,6 +398,7 @@ export function program(words: readonly string[], onWrapper?: (name: string) => 
       }
       if (name === 'env') while (words[k] !== undefined && ASSIGNMENT.test(words[k] as string)) k += 1
     } else if (name === 'timeout') {
+      onWrapper?.(name)
       const wrapperArgs = words.slice(k + 1)
       k += 1
       while (words[k] !== undefined && (words[k] as string).startsWith('-')) {
@@ -410,6 +411,7 @@ export function program(words: readonly string[], onWrapper?: (name: string) => 
     } else if (RUNNERS[name] !== undefined) {
       const skip = RUNNERS[name] as number
       if (skip === 2 && words[k + 1] !== 'run' && words[k + 1] !== 'exec') break
+      onWrapper?.(name)
       k += skip
       while (words[k]?.startsWith('-')) k += 1
     } else break
@@ -577,6 +579,7 @@ function pmWords(args: string[]): string[] {
 }
 
 function isCheckProgram(words: readonly string[]): boolean {
+  if (words.length === 1 && DIRECT.has(base(words[0] as string))) return true
   const run = program(words)
   if (run === undefined) return false
   const { name, args } = run
@@ -645,7 +648,49 @@ function passesStatus(words: readonly string[]): boolean {
   return true
 }
 
+/** A launcher may exit successfully without executing its apparent child command. */
+export function canSkipCommand(words: readonly string[]): boolean {
+  let optional = false
+  const run = program(words, name => { if (name === 'xargs') optional = true })
+  // Empty input skips xargs on some platforms, or with --no-run-if-empty/-r.
+  // Input expansion is not available here, so its success proves no child ran.
+  if (optional) return true
+  if (run === undefined) return false
+  if (run.name === 'find') {
+    // Each explicit starting path is visited when find succeeds. Preserve the
+    // unconditional -exec form, but predicates/mindepth can select zero paths.
+    let k = 0
+    while (run.args[k] !== undefined && !/^[-!()]|[$`*?]/.test(run.args[k] as string)) k += 1
+    if (k === 0) return true
+    if (run.args[k] === '-maxdepth' && /^\d+$/.test(run.args[k + 1] ?? '')) k += 2
+    return run.args[k] !== '-exec' || run.args[run.args.length - 1] !== '+'
+      || run.args.slice(k + 1, -1).some(arg => arg === ';' || arg === '+')
+  }
+  if (!SHELLS.has(run.name)) return false
+  for (let k = 0; k < run.args.length; k++) {
+    const arg = run.args[k] as string
+    if (arg === '--noexec' || /^-[A-Za-z]*n[A-Za-z]*$/.test(arg) || (arg === '-o' && run.args[k + 1] === 'noexec')) return true
+    if (SHELL_VALUES.has(arg)) k += 1
+    else if (!arg.startsWith('-') && !arg.startsWith('+')) break
+  }
+  return false
+}
+
+/** A redirect or launcher can fail without the selected check running at all. */
+export function canFailBeforeCommand(simple: Simple): boolean {
+  if (simple.redirects.length > 0) return true
+  let wrapped = false
+  const run = program(simple.words, name => { if (name !== 'command') wrapped = true })
+  if (wrapped || run?.name === 'find' || run?.name === 'script' || run?.name === 'su') return true
+  // A plain shell -c passes its script's status. Options before -c can fail
+  // independently (for example bash -o unknown -c 'tsc').
+  return run !== undefined && SHELLS.has(run.name) && run.args.findIndex(arg => /^-[^-]*c/.test(arg)) > 0
+}
+
 function isCheckCommand(simple: Simple, depth: number): boolean {
+  // The common bare-check path has neither launcher options nor nested text.
+  if (simple.words.length === 1) return isCheckProgram(simple.words)
+  if (canSkipCommand(simple.words)) return false
   if (isCheckProgram(simple.words)) return true
   if (!passesStatus(simple.words)) return false
   const inner = innerText(simple.words)
@@ -657,16 +702,21 @@ export type Statuses = { success: boolean; failure: boolean }
 
 function possibleStatus(parsed: Parsed, statusOf: (simple: Simple) => Statuses): Statuses | undefined {
   const unknown = (): Statuses => ({ success: true, failure: true })
-  const tokens = parsed.syntax.flatMap((token): Syntax[] => {
-    if (typeof token === 'string') return [token]
-    const prefixes: Syntax[] = []
+  // Most tokens are already in their final form. Avoid one temporary array per
+  // command or operator on the large command lists this hot path sees.
+  const tokens: Syntax[] = []
+  for (const token of parsed.syntax) {
+    if (typeof token === 'string') {
+      tokens.push(token)
+      continue
+    }
     let k = 0
     while (token.words[k] === '!' || token.words[k] === 'time') {
-      if (token.words[k++] === '!') prefixes.push('!')
+      if (token.words[k++] === '!') tokens.push('!')
       else if (token.words[k] === '-p') k += 1
     }
-    return [...prefixes, ...(k === token.words.length && token.redirects.length === 0 ? [] : [token])]
-  })
+    if (k !== token.words.length || token.redirects.length !== 0) tokens.push(token)
+  }
   let at = 0
   let invalid = false
   // These can end or replace the current shell, or change what a later failure does.
@@ -691,9 +741,13 @@ function possibleStatus(parsed: Parsed, statusOf: (simple: Simple) => Statuses):
       invalid = true
       return unknown()
     }
-    let replacesShell = false
-    const run = program(token.words, name => { if (name === 'exec') replacesShell = true })
-    if (unsupportedFlow.has(run?.name ?? '') || replacesShell) invalid = true
+    if (token.words.length === 1) {
+      if (unsupportedFlow.has(base(token.words[0] as string))) invalid = true
+    } else {
+      let replacesShell = false
+      const run = program(token.words, name => { if (name === 'exec') replacesShell = true })
+      if (unsupportedFlow.has(run?.name ?? '') || replacesShell) invalid = true
+    }
     return statusOf(token)
   }
   const pipeline = (level: number): Statuses => {
@@ -790,6 +844,31 @@ function verifies(command: string, depth: number): boolean {
  */
 export function isVerification(command: string): boolean {
   return verifies(command, 0)
+}
+
+/** Shell results still possible when no check failed, including nested shell commands. */
+function withoutFailedCheck(command: string, depth: number): { statuses: Statuses | undefined; sawCheck: boolean } {
+  let sawCheck = false
+  const statuses = possibleStatus(parse(command), simple => {
+    if (isCheckProgram(simple.words)) {
+      sawCheck = true
+      return { success: true, failure: canFailBeforeCommand(simple) }
+    }
+    const inner = passesStatus(simple.words) && depth < MAX_DEPTH ? innerText(simple.words) : undefined
+    if (inner !== undefined) {
+      const nested = withoutFailedCheck(inner, depth + 1)
+      sawCheck ||= nested.sawCheck
+      if (nested.statuses !== undefined) return { ...nested.statuses, failure: nested.statuses.failure || canFailBeforeCommand(simple) }
+    }
+    return { success: true, failure: true }
+  })
+  return { statuses, sawCheck }
+}
+
+/** Whether a failed shell exit proves that a check ran and failed, not its prefix or suffix. */
+export function isFailedVerification(command: string): boolean {
+  const proof = withoutFailedCheck(command, 0)
+  return proof.sawCheck && proof.statuses?.failure === false
 }
 
 // ---- hooks off ------------------------------------------------------------------------

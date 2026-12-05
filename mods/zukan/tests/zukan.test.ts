@@ -259,7 +259,7 @@ describe('book', () => {
       expect(isCheck(command)).toBe(true)
     }
     // A failure that is not the check's: the pipe's last command or a fallback decides the status.
-    for (const command of ['npm test | tail', 'npm test || true', 'git push', 'curl x.io']) expect(isCheck(command)).toBe(false)
+    for (const command of ['npm test | tail', 'npm test || true', 'git push', 'curl x.io', 'bash -n -c tsc', 'xargs -r tsc < /dev/null', 'find /dev/null -type d -exec tsc {} +']) expect(isCheck(command)).toBe(false)
   })
 
   test('picks the first error-shaped line', () => {
