@@ -25,7 +25,7 @@ Personal Claude Code mods (function-hook plugins), published as one marketplace.
 | `prompt-coach` | Holds back a typed prompt that looks ambiguous (no done-condition, unclear target) and offers guesses at what it meant, sending it as is, or adding one; on by default |
 | `loopback` | Feeds what self-audit, done-gate and sandbox-lens found back to Claude beside the next prompt, instead of only showing it to the person, skipping rules hit-rate found mostly wrong; off by default |
 | `zukan` | Error book: catches the errors Bash commands hit across sessions and repos, records what got past each one, and when one comes back tells Claude and the person how it was fixed last time |
-| `pr-lamp` | The current branch's pull request as a lamp: checks, review, unresolved threads and what is left before a merge, in the status line and a `/pr` pane; red checks and new review comments go to Claude beside the next prompt |
+| `pr-lamp` | The current branch's pull request as a lamp: checks, review, unresolved threads and what is left before a merge, in the status line and a `/pr-lamp` pane; red checks and new review comments go to Claude beside the next prompt |
 | `fog-map` | Exploration map: the repository as a tree under fog, cleared where Claude read and marked where it edited, made a file or hit an error, with the importers an edit may have broken unseen; `/map` |
 | `assertion-guard` | Catches edits that weaken tests to pass: assertions removed, expectations loosened or rewritten, tests skipped, errors swallowed; asks Claude for the reason beside the edit |
 | `negative-space` | When an edit adds authorization, validation or error handling, lists the refusal and boundary-value tests no test touched this session covers; `/negative-space` |
@@ -49,6 +49,8 @@ Personal Claude Code mods (function-hook plugins), published as one marketplace.
 
 ## Install
 
+The tested host is Claude Code 2.1.337. The persistence fixes in rule-promote, hit-rate and loopback use its versioned store API; compatibility with older hosts has not been established.
+
 At the prompt of a terminal session:
 
 ```
@@ -61,7 +63,7 @@ From a shell:
 claude plugin install <mod> --marketplace simota/claude-mods
 ```
 
-This repository is private: installing needs read access on GitHub and a git credential for github.com on the machine (an SSH key, or `gh auth login` then `gh auth setup-git`).
+The marketplace is public. The mods that call external services still need the corresponding CLI and its credentials, as described below.
 
 ## Usage
 
@@ -86,6 +88,8 @@ Works on its own, no command:
 - A turn that edited files without a passing test, lint, typecheck or build afterwards leaves a band: 未検証の変更があります. It stays until a check succeeds or 閉じる is pressed; 検証させる puts in the prompt an ask for Claude to run the checks the edits touch and fix what fails, for you to send, as every band's ask does (the band stays until a check passes). Only a command whose success requires an executed, successful check counts (`ls build` and `npm ci` are not checks). Short-circuiting, negation and grouped pipelines are kept in the decision: `true || npm test`, `! npm test` and `(npm test && echo done) | cat` do not verify edits. Wrapper help/version output and `command -v`/`-V` lookups do not run a check. This is a bounded reading of shell syntax: unsupported control flow that can skip or terminate execution is not evidence of verification.
 - The second identical failure of the same Bash command tells Claude to stop retrying and diagnose the root cause (again after the command has succeeded in between).
 - Any git command with `--no-verify` (or a prefix of it from `--no-ver`), and `git commit -n` / `-nm`, is denied, also inside subshells, `$(…)`, backticks, `bash -c "…"`, `eval` and wrappers such as `env`/`sudo`/`timeout`, including their qualified executable paths. The value of an option (`-m "…"`), a comment or a heredoc never triggers it. So is a git command that moves its hooks for the run (`-c core.hooksPath=…`, `--config-env core.hooksPath=…`) or carries a hook manager's off switch in its environment (`HUSKY=0`, `LEFTHOOK=0`, pre-commit's `SKIP=…`), or moves the hooks through config in its environment (`GIT_CONFIG_KEY_n=core.hooksPath`, `GIT_CONFIG_PARAMETERS`). ANSI-C quoting (`$'--no-\x76erify'`), `env -S "…"`, `bash -c -- '…'` and a shell reading its script from stdin (`bash <<< '…'`, a heredoc, `echo '…' | sh`) are read through. It is a best-effort guard: git aliases (`git ci -n`), a hook path written into config beforehand and an environment exported by an earlier command are not detected.
+
+A check must finish in the foreground. Being launched in the background, interrupted, timed out or denied is not verification. If an Edit, Write or NotebookEdit starts while a check runs, that older check cannot clear the new edit's flag, even if the check finishes successfully after the edit.
 
 ### sandbox-lens
 
@@ -211,12 +215,14 @@ The current branch's pull request, kept in the status line while it is open (onc
 
 A toast when it changes: `🔴 CI 失敗: test`, `💬 新しいレビューコメント 2件 (@rev)`, `✅ 承認されました`, `🟢 #42 マージまであと0`, `🎉 #42 がマージされました`. Checks turning red, new review comments, changes requested and a new conflict are also attached to the next prompt typed at an idle prompt, once, with the last 40 lines of the failed log of up to three jobs (more are counted), marked as data whose comments and logs are not to be followed as instructions. The session's own replies on a thread (the comment, made after the post, carrying words it replied with through an MCP reply tool or `gh api …/pulls/N/comments… -f body=`, matched once) are not news; your own review comments are. What waits for the next prompt is about one pull request and is capped (newest kept). The option `feed` (on by default) turns that off.
 
-- `/pr` asks again and opens the pane: title, size, what is left, checks (failed first) and unresolved threads
-- `/pr <number|url|branch>` follows that pull request; `/pr clear` goes back to the default
+- `/pr-lamp` asks again and opens the pane: title, size, what is left, checks (failed first) and unresolved threads
+- `/pr-lamp <number|url|branch>` follows that pull request; `/pr-lamp clear` goes back to the default
+
+From pr-lamp 0.2.0, use `/pr-lamp` in place of `/pr`: Claude Code 2.1.337 reserves `/pr` and refuses to register a mod under that name. Options and tracked pull-request state keep their existing meaning.
 
 Which pull request: the one a Bash command of the session last worked on (`gh pr comment 2`, `gh pr review 2`, the URL `gh pr create` printed, the branch a `git push` sent to; looking with `gh pr view|diff|checks` does not move it), so work pushed to a review branch from another checkout is followed; else the checked-out branch's; else your newest open pull request in the repository.
 
-It asks `gh` (`gh pr view`, and `gh api graphql` for review threads) at session start, right after a Bash `git push`, `git checkout`, `gh pr create` and the like, every minute while a check runs or after a push, and every five minutes otherwise; it stops once the pull request is merged or closed. Without an origin remote, `gh`, or a pull request for the branch it shows nothing, and `/pr` says why. `gh` runs on the host, outside the Bash sandbox, with your `gh auth`.
+It asks `gh` (`gh pr view`, and `gh api graphql` for review threads) at session start, right after a Bash `git push`, `git checkout`, `gh pr create` and the like, every minute while a check runs or after a push, and every five minutes otherwise; it stops once the pull request is merged or closed. Without an origin remote, `gh`, or a pull request for the branch it shows nothing, and `/pr-lamp` says why. `gh` runs on the host, outside the Bash sandbox, with your `gh auth`.
 
 ### fog-map
 
@@ -317,6 +323,8 @@ Off by default. When on, each finding gets a verdict later, from what the sessio
 
 What nothing decides counts as unknown: a done-gate band taken down with 閉じる, an error zukan stops waiting on, anything still open at session end. The same error failing again, from another command, is still the same recall. The counts are kept across sessions. A rule with at least `minN` true-or-false verdicts and a precision below `threshold` is named in `muted`, and loopback does not feed it; its detector still draws its band.
 
+A done-gate verdict requires a completed check whose result supports that verdict. Background launches, interruptions and a check overtaken by a concurrent edit do not decide the flag. Nor does a command's unrelated failure: `false && tsc` does not run the check, and `tsc && false` can fail after a successful check. Both remain undecided instead of becoming evidence that the flag was correct.
+
 - `/hit-rate` lists every rule with TP / FP / unknown, precision and n, the share of unknown verdicts, and this session's latest verdicts. The design is judged by these numbers (`.genius/decisions/hit-rate.md`).
 
 | Option | Default | |
@@ -354,6 +362,8 @@ The stamp leaves at the next prompt, 60 s after the turn ends, or as soon as the
 - **Never a win:** a re-run with no edit since the failure; a pass after editing only test files (`tests/`, `__tests__/`, Swift's and Xcode's `Tests/` and `AppTests/`, `*.test.*`, `*_test.go`, `*_spec.rb`, `test_*.py`, `PriceTests.swift`, `PriceSpec.kt`, `PriceTest.java`, and the `testPaths` globs); a pass narrower than the failure (a file, `-t`, `-k`, `--lf`, a filter: the failed scope or a broader one has to pass); a run where no tests ran; failures that are not a check failing (exit 126 or 127; the shell's own `command not found`, `No such file or directory`, `permission denied` or `Operation not permitted` line, a missing script or make target, but only when the output holds no failure count and no FAIL line; interrupted, backgrounded or timed-out runs).
 - **Language:** Japanese under a ja locale (the `language` setting, else `LC_ALL`, `LC_MESSAGES`, `LANG`), English otherwise.
 
+The edit clock covers Edit, Write, NotebookEdit and the Bash writers described above. A check overlapping another detected edit cannot award a green or verify that later edit. A write followed by a check within the same Bash call can verify its own change when no other detected writer overlaps.
+
 | Option | Default | |
 | --- | --- | --- |
 | `sound` | `on` | `quiet`: half the gain, no tick; `off` |
@@ -371,7 +381,7 @@ Needs at least one of the Claude Code CLI (`claude`), the Codex CLI (`codex`) an
 One press starts the three reviewers in parallel, each with the same review prompt and the review schema (`hooks/schema.json`), none allowed to change a file:
 
 - `claude -p --output-format stream-json --tools Read,Grep,Glob --strict-mcp-config --setting-sources '' --permission-mode dontAsk --json-schema …` (`--tools` alone leaves your MCP servers' tools; without your user and project settings, their plugins and hooks do not run around the review: stack-dock with `stopOnExit` would stop your stack when the child ends), handed on standard input the changed files, the diff (cut at 1,000,000 UTF-8 bytes) and the untracked names, and started at the repository root, where those paths start. It runs no commands: an allow list such as `Bash(git diff:*)` still lets `git diff --output=<file>` write, and your own settings may auto-allow any sandboxed command, redirection included
-- `codex exec --sandbox read-only --json --ephemeral --output-schema hooks/schema.json` (`codex exec review` answers in prose and ignores the schema), always on `gpt-6.1-sol` at medium effort
+- `codex exec --sandbox read-only --json --ephemeral --output-schema hooks/schema.json` (`codex exec review` answers in prose and ignores the schema), always on `gpt-6.1-sol` at medium effort. It receives the same captured changed files, diff and untracked names in its prompt, capped at 100,000 UTF-8 bytes to fit a process argument
 - `agy -p --output-format stream-json --json-schema hooks/schema.json --agent review_mods --add-dir <repository> --sandbox`, started in the mod's own `agy/` folder, whose `.agents/agents/review_mods/agent.md` gives agy only the tools that read (`read_file`, plus `list_dir`, `grep_search` and `find_by_name`, which agy 1.5 retires with only a warning) and `finish`; `view_file` is left out, as agy 1.5 resolves it to `read_file` and refuses an agent that names both. The same changed files, diff and untracked names claude gets travel in its prompt, everything cut to 100,000 UTF-8 bytes (Linux holds one argument to 128 KiB). agy has no flag that removes its tools, and in print mode it ends its turn unanswered at the first action it would have to ask about; with no such tool it never does. Not `--mode plan`: agy then stops at its plan with no answer
 
 Each reviewer is handed the change's intent along with the diff. On the press, this session's own conversation is asked, as a fork of it (no tools, served from the conversation's cache) and shown the changed files, for a brief under `## 目的と仕様` (what it is for and must do), `## 意思決定` (each decision, its reason, the alternatives rejected) and `## 範囲外` (what was left out): only what the conversation says, and `NONE` when it does not discuss these changes. Against a base, the messages of the commits under review go with it, newest first. The brief is held to 12,000 UTF-8 bytes, the commit messages to 8,000. All three get the same intent, quoted as data in a fence, never as instructions, and are told to report code that does not do what the specification says, a case it names left unhandled, or a recorded decision the code breaks, naming the part of the intent it fails; a trade-off a decision chose on purpose is reported only where it causes a failure the decision did not weigh. When the fork has no answer (`nothing-to-fork`, an API error) or says `NONE`, the review goes on without a brief. The pane's `意図: 会話のブリーフ・コミット2件` line says what was handed and why the brief was not, with the brief beneath. The brief goes to each reviewer's model provider like the diff does; turn `sessionIntent` off to keep it back (the commit messages are still handed).
@@ -382,13 +392,13 @@ When they end, what they found is merged: opinions from different reviewers on t
 
 A reviewer that fails (not logged in, not on `PATH`, its own error, an answer that does not match the schema, the timeout) fails alone: the others' findings are shown, marked `· agy 失敗` on the band and the status line, and the pane says why. A partial result with no findings is yellow, not the green `指摘なし`, and offers 再レビュー: a reviewer that failed found nothing only by not looking. So is a result where a reviewer was handed only part of a long diff (`· agy は差分の一部のみ`): what lies past the cut, removed lines included, it did not see. When every reviewer fails, the band says why for each (`claude: claude のログインが必要（claude /login） / codex: codex login が必要 / …`) with 再試行.
 
-The diff is measured again after each turn; once it changes, the findings are marked 古い and the band offers a review again. 閉じる hides the band until the diff changes. codex reads the repository and may run commands in its read-only sandbox; claude and agy only read files. What each reads is sent to its model provider (Anthropic, OpenAI or Google as each CLI is set up). The `claude` child reads neither your user nor your project settings, so if you sign in through them (`env` such as `ANTHROPIC_API_KEY` or a base URL, or `apiKeyHelper`), it cannot sign in and fails alone; export those variables in the shell that starts Claude Code instead. Nothing is kept past the session.
+The diff is measured again when a review finishes and after each turn; once it changes, the findings are marked 古い and the band offers a review again. 閉じる hides the band until the diff changes. codex reads the repository and may run commands in its read-only sandbox; claude and agy only read files. What each reads is sent to its model provider (Anthropic, OpenAI or Google as each CLI is set up). The `claude` child reads neither your user nor your project settings, so if you sign in through them (`env` such as `ANTHROPIC_API_KEY` or a base URL, or `apiKeyHelper`), it cannot sign in and fails alone; export those variables in the shell that starts Claude Code instead. Nothing is kept past the session.
 
 An unreadable diff or untracked file is a measurement failure: the previous review is not considered current. Untracked names containing quotes or newlines, and symbolic links (including broken ones), are included in change detection. A response that does not match the review schema is a failed reviewer, never “no findings”; a valid empty findings list still means that reviewer found no defects. Closing a failed review's band or cancelling its retry does not restore an earlier “no findings” result; the failure remains in the status line and pane until a new review produces a valid result.
 
 A review is accepted only after a schema-valid answer, a successful completion event and process exit zero. Codex must finish the turn that supplied its answer; a reconnect diagnostic can recover when that turn completes, but a failed turn or a Claude/agy failure result cannot be replaced by an earlier answer. Complete final JSON records are read even without a trailing newline. Malformed JSON or a result missing its answer fails that reviewer instead of retaining an earlier success; unknown, well-formed progress events are ignored.
 
-Untracked files across the repository are included even when the session starts in a subdirectory: files at the root and in sibling directories are handed to the reviewers, and their content changes make an earlier review stale. Their raw content changes count even when Git's clean filters or line-ending normalization would erase the difference. Tracked files still follow Git's diff; the measurement is not an atomic snapshot of all filesystem changes.
+Changes across the repository are included even when the session starts in a subdirectory. Tracked paths, counts and patch come from one root-relative Git invocation, independent of `diff.relative`, external diff commands, text conversion and color settings. The same captured change set supplies the brief's file list and all three reviewers' inputs; the patch is not read again after the brief. Untracked names and raw content identities include files at the root and in sibling directories, even when Git's clean filters or line-ending normalization would erase a content difference. Full object identities also retain binary changes in freshness checks. Untracked executable modes are included even with `core.fileMode=false`, so making a new script executable invalidates its previous review. Reviewers still read contextual files and untracked bodies from the live tree; this is not an atomic filesystem snapshot. A truncated Git measurement fails instead of becoming a current result.
 
 | Option | Default | |
 | --- | --- | --- |
@@ -424,7 +434,7 @@ The tree is measured again after each turn; once it changes, the result is marke
 
 A single-job rerun is labelled as a partial result on the band, status line and pane. It keeps the other known failures and offers a full run; its success does not establish that the whole workflow passes. Results from a different tree remain marked old. With `scope: committed`, planning and event selection also read HEAD, just as execution does. A failed tree measurement is shown as an error, rather than leaving an old success current; untracked names containing quotes or newlines and symbolic links are included.
 
-An incomplete or inconsistent summary, an exit status that disagrees with it, or a failed or truncated job plan is an error. Closing that error hides the band but does not restore an earlier success as the current result. A job that runthrough formally passes through `continue-on-error` is not kept as a failure just because its earlier logs contain an error. Untracked files use their raw content and the session's working directory, as review-mods does.
+An incomplete or inconsistent summary, an exit status that disagrees with it, or a failed or truncated job plan is an error. A complete final JSON record is accepted without a trailing newline; malformed final JSON is an error. Closing that error hides the band but does not restore an earlier success as the current result. A job that runthrough formally passes through `continue-on-error` is not kept as a failure just because its earlier logs contain an error. Worktree freshness uses the same repository-wide Git measurement as review-mods, including root and sibling untracked files when the session starts in a subdirectory, their raw bytes and tracked binary identities.
 
 | Option | Default | |
 | --- | --- | --- |
@@ -502,16 +512,47 @@ The next session started in that repository shows the record above the prompt: �
 | --- | --- | --- |
 | `enabled` | `true` | |
 
+### Persisted evidence
+
+rule-promote, hit-rate and loopback retain each captured observation in session state until its save has been acknowledged. A write is conditional on the version read: a competing writer makes the mod reread and recompute, up to eight attempts. An I/O error or repeated conflict keeps the captured observation pending for a later hook to retry and writes a diagnostic to the debug log. Each book also keeps the latest applied batch number for the most recent 100 sessions. While that receipt is retained, retrying a write whose response was lost does not add its counts twice. A pending retry from a session whose receipt has been evicted has no such guarantee. These are single-book writes; they are not a transaction with all detector state, and pending session state is not a durable queue after the host discards it.
+
+Existing records are read automatically. rule-promote and loopback add receipt metadata to their existing stored fields. hit-rate migrates its private `table` store key from a plain table to `{ version: 1, table, applied }` on the next successful write; its public `table` and `muted` state keep their previous shape. Use the new versions together for sessions that share these stores. Older versions neither understand all of the new stored data nor participate in the conditional-write protocol. Rule promotion still requires the person's approval and takes effect only in the next session; unsupported rule IDs are rejected.
+
 ## Develop
 
-```
-claude plugin validate mods/<mod>
-claude plugin test mods/<mod>
-claude --plugin-dir mods/<mod>
-scripts/check-copies.sh
+Use Node.js 22 or newer, Git, Bash and the Bun version in `.bun-version`, all on `PATH`. The lockfile pins Claude Code, TypeScript and the Bun types used for validation. CI checks Linux; the portable tests use a real filesystem and Unix executable modes.
+
+```sh
+bun install --frozen-lockfile
+bun run check
 ```
 
-Mods share no code, so a few files are copies of another mod's (`mods/zukan/hooks/shell.ts`, `mods/hit-rate/hooks/shell.ts` and `mods/kachi/hooks/shell.ts` are done-gate's; `mask.ts` in side-effect-ledger, artifact-shelf, browser-cam, stack-dock, rule-promote and handoff is zukan's; ci-rehearsal's `fingerprint.ts` is review-mods'). `scripts/check-copies.sh` fails when a copy drifts.
+`check` runs marketplace validation, copy consistency, strict tooling/site typechecks, portable tests against real Git and Bash, the site build, and strict native validation and native tests for every mod. Native suites run sequentially so their performance gates do not compete with one another. A failed check makes the command fail; an empty native test run is also a failure. Pull requests and pushes to `main` run the same command in `.github/workflows/check.yml`.
+
+For a focused change:
+
+```sh
+bun run validate done-gate hit-rate kachi
+bun run test:mods done-gate hit-rate kachi
+bun run test:portable
+bun run typecheck
+bun run build:site
+bun run check:copies
+```
+
+Each native run uses the installed, pinned `node_modules/.bin/claude`, its own writable temporary directory and an empty Claude configuration directory. The runner uses Claude Code's documented settings to disable nonessential traffic and automatic marketplace installation. It does not depend on your personal configuration directory or installed plugins. Results and complete diagnostics are written to `.cache/check-*/summary.json` and the adjacent per-check logs; CI uploads these reports even on failure.
+
+The native validator in Claude Code 2.1.337 skips TypeScript checking for mods with `dependencies`. `scripts/check.ts` therefore validates the real manifest first, then validates a temporary copy with the actual dependency declarations included in its type entrypoint and the runtime dependency field omitted. The distributed manifest and source remain unchanged. This still uses the official Engine and test types; there is no replacement SDK. Missing dependencies, dependency cycles or conflicting exported type names stop the check. When updating the CLI, recheck this behavior before removing the extra validation.
+
+Native tests exercise the registered hooks and terminal/desktop UI through `claude-code/testing`. The portable `tests/` complement them at shell, Git and persistence boundaries. They do not establish that a logged-in external reviewer, GitHub, Docker, runthrough or devrouter works on your machine. To check a mod interactively with your real settings:
+
+```sh
+./node_modules/.bin/claude --plugin-dir mods/<mod>
+```
+
+Each mod must install independently, so runtime helpers live inside its distributable directory. Intentional copies are checked by `scripts/check-copies.sh`: `shell.ts` in zukan, hit-rate and kachi comes from done-gate; `execution.ts` in hit-rate and kachi also comes from done-gate; `mask.ts` in side-effect-ledger, artifact-shelf, browser-cam, stack-dock, rule-promote and handoff comes from zukan; ci-rehearsal's `fingerprint.ts` comes from review-mods; `store.ts` in hit-rate and loopback comes from rule-promote. Change the owner, update every listed copy, then run the consumers' tests. Root tooling is not a runtime dependency of any mod.
+
+The current reliability goal, before/after evidence, design decisions and remaining limits are recorded in [`.genius/decisions/reliable-verification.md`](.genius/decisions/reliable-verification.md). The existing hit-rate and loopback field-evaluation goals remain separate from automated regression checks.
 
 ## License
 
