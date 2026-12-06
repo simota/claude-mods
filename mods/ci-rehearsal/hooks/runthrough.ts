@@ -47,11 +47,17 @@ export const hash = (text: string) => {
 /** Splits streamed text into whole lines: a piece may end mid-line. */
 export const lineSplitter = () => {
   let rest = ''
-  return (text: string) => {
+  const split = (text: string) => {
     const lines = (rest + text).split('\n')
     rest = lines.pop() ?? ''
     return lines.filter(line => line.trim() !== '')
   }
+  split.flush = () => {
+    const last = rest
+    rest = ''
+    return last.trim() === '' ? [] : [last]
+  }
+  return split
 }
 
 export type Summary = { ok: boolean; jobs: JobResult[]; secs: number }
@@ -101,7 +107,10 @@ export const logReader = () => {
     try {
       value = JSON.parse(text) as unknown
     } catch {
-      return {}
+      // --json logs and the final summary are JSONL. Ignoring a broken record
+      // could reuse an earlier success even when the final outcome was cut off.
+      summary = undefined
+      throw new Error('runthrough の出力が不正な JSON です')
     }
     if (!isRecord(value)) return {}
     const line = value

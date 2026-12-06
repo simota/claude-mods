@@ -51,6 +51,7 @@ const jsonl = (lines: readonly object[]) => lines.map(one => JSON.stringify(one)
 type World = {
   patch: string
   untracked: Record<string, string>
+  executable: string[]
   filteredHashes?: Record<string, string>
   hashFails: boolean
   /** What \`runthrough -n <event>\` plans, by event; an event not here plans nothing. */
@@ -75,6 +76,7 @@ function world(on: On): World {
   const w: World = {
     patch: 'diff --git a/m.py b/m.py\n+x = 1\n',
     untracked: {},
+    executable: [],
     hashFails: false,
     plans: { push: PUSH_PLAN, pull_request: PUSH_PLAN },
     calls: [],
@@ -101,7 +103,10 @@ function world(on: On): World {
   })
   on('process.run', ($, e) => {
     w.calls.push([...e.argv])
-    const argv = e.argv.filter(arg => arg !== '--no-filters').join(' ')
+    const capture = e.argv.includes('--numstat')
+    const scoped = e.argv.at(-1) === ':/' ? e.argv.slice(0, -2) : e.argv
+    const format = new Set(['--no-filters', '--full-name', ...(capture ? ['--numstat', '-z', '--patch', '--full-index', '--no-ext-diff', '--no-textconv', '--no-color', '--no-relative', '--ignore-submodules=none', '--src-prefix=a/', '--dst-prefix=b/'] : [])])
+    const argv = scoped.filter(arg => !format.has(arg)).join(' ')
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '' } }) as never
     if (e.argv[0] === 'runthrough' && e.argv[1] === '-l') return { value: { exitCode: w.listingFails ? 2 : 0, stdout: LISTING, stderr: w.listingFails ? 'error: could not list workflows' : '', isStdoutTruncated: w.listingTruncated } } as never
     if (argv.startsWith('runthrough -n ')) {
@@ -115,8 +120,15 @@ function world(on: On): World {
     }
     if (argv === 'docker info') return { value: { exitCode: w.hasDocker ? 0 : 1, stdout: '', stderr: '' } } as never
     if (argv === 'git rev-parse HEAD') return ok('abc\n')
+    if (argv === 'git rev-parse --show-toplevel') return ok('/w/app\n')
+    if (capture && argv === 'git diff HEAD') return ok(w.patch === '' ? '' : `1\t0\tm.py\0\0${w.patch}`)
     if (argv === 'git diff HEAD') return ok(w.patch)
     if (argv === 'git ls-files -z --others --exclude-standard') return ok(Object.keys(w.untracked).map(name => `${name}\0`).join(''))
+    if (e.argv.includes('--no-index') && e.argv.includes('--raw')) {
+      const name = e.argv.at(-1) ?? ''
+      const mode = w.executable.includes(name) ? '100755' : '100644'
+      return { value: { exitCode: 1, stdout: `:000000 ${mode} ${'0'.repeat(40)} ${'0'.repeat(40)} A\0${name}\0`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     if (argv === 'git hash-object --stdin-paths') {
       if (w.hashFails) return { value: { exitCode: 128, stdout: '', stderr: 'fatal: file disappeared' } } as never
       try {
@@ -165,7 +177,7 @@ const band = (surface: (typeof SURFACES)[number]) =>
     plugin: 'ci-rehearsal',
     surface,
     component: 'AbovePrompt',
-    props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
   }) as const
 
 const endTurn = ($: Engine) => $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
@@ -335,6 +347,55 @@ describe('band', () => {
     await ui.press({ key: 'run' })
     await w.clock.settle()
     expect((await ui.find({ type: 'Text', text: /CI ✅/ }))?.text).toContain('2/2 1:12')
+    await ui.unmount()
+  })
+
+  test('a complete final summary without a newline is a result on both surfaces', async ($, on) => {
+    const w = world(on)
+    w.child = { stdout: jsonl(PASSING).trimEnd(), stderr: '', code: 0 }
+    await $.session.start(START)
+    const first = await $.ui.mount(band('terminal'))
+    await first.press({ key: 'run' })
+    await w.clock.settle()
+    await first.unmount()
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount(band(surface))
+      expect((await ui.find({ type: 'Text', text: /CI ✅/ }))?.text).toContain('2/2 1:12')
+      expect(await ui.find({ key: 'retry' })).toBeUndefined()
+      await ui.unmount()
+    }
+  })
+
+  test('a broken final JSON record cannot make an earlier summary a successful result', async ($, on) => {
+    const w = world(on)
+    w.child = { stdout: `${jsonl(PASSING)}{"ok":false,"jobs":[`, stderr: '', code: 0 }
+    await $.session.start(START)
+    const first = await $.ui.mount(band('terminal'))
+    await first.press({ key: 'run' })
+    await w.clock.settle()
+    await first.unmount()
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount(band(surface))
+      expect(await ui.find({ type: 'Text', text: /CI ✅/ })).toBeUndefined()
+      expect(await ui.find({ type: 'Text', text: /不正な JSON/ })).toBeDefined()
+      expect(await ui.find({ key: 'retry' })).toBeDefined()
+      await ui.unmount()
+    }
+    expect(w.statuses.at(-1)).toBe('CI 止まった')
+  })
+
+  test('an edit while CI runs leaves its completed result stale without another turn', async ($, on) => {
+    const w = world(on)
+    w.child = { stdout: jsonl(PASSING), stderr: '', code: 0, hangMs: 5_000 }
+    await $.session.start(START)
+    const ui = await $.ui.mount(band('terminal'))
+    await ui.press({ key: 'run' })
+    await w.clock.advance(1_000)
+    w.patch += '+changed while CI runs\n'
+    await w.clock.advance(5_000)
+    await w.clock.settle()
+    expect((await ui.find({ type: 'Text', text: /未確認/ }))?.text).toContain('前回の✅は古い')
+    expect(w.statuses.at(-1)).toBe('CI 古い')
     await ui.unmount()
   })
 
@@ -765,6 +826,24 @@ describe('measurement', () => {
     expect(await ui.find({ type: 'Text', text: /CI ✅/ })).toBeUndefined()
     await ui.unmount()
   })
+
+  for (const surface of SURFACES) {
+    test(`an untracked executable-bit change invalidates CI success on ${surface}`, async ($, on) => {
+      const w = world(on)
+      w.untracked = { 'new.sh': 'a'.repeat(40) }
+      w.child = { stdout: jsonl(PASSING), stderr: '', code: 0 }
+      await $.session.start(START)
+      const ui = await $.ui.mount(band(surface))
+      await ui.press({ key: 'run' })
+      await w.clock.settle()
+      expect(await ui.find({ type: 'Text', text: /CI ✅/ })).toBeDefined()
+      w.executable = ['new.sh']
+      await endTurn($)
+      expect(await ui.find({ type: 'Text', text: /前回の✅は古い/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /CI ✅/ })).toBeUndefined()
+      await ui.unmount()
+    })
+  }
 
   test('failed or truncated planning invalidates old success instead of trying another event', async ($, on) => {
     const w = world(on)

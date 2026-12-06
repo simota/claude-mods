@@ -7,14 +7,16 @@ import { isVerification, program, skipsHooks } from '../hooks/shell'
 
 const SURFACES = ['terminal', 'desktop'] as const
 
-type Bottom = { isError: boolean; text: string }
+type Bottom = { isError: boolean; text: string; result?: { stdout: string; stderr: string; interrupted: boolean; backgroundTaskId?: string; timedOutAfterMs?: number } }
 
 // Stands for the engine beneath the plugin: tools answer what `bottom` says.
 const engine = (on: On) => {
-  const bottom: { next: Bottom; ran: string[] } = { next: { isError: false, text: 'ok' }, ran: [] }
-  on('tool.call', ($, e) => {
+  const bottom: { next: Bottom; ran: string[]; before?: ((tool: string) => Promise<void>) | undefined } = { next: { isError: false, text: 'ok' }, ran: [] }
+  on('tool.call', async ($, e) => {
     bottom.ran.push(String(e.tool))
-    return { result: bottom.next.text, text: bottom.next.text, ...(bottom.next.isError ? { isError: true as const } : {}) }
+    const next = bottom.next
+    await bottom.before?.(String(e.tool))
+    return { result: next.result ?? next.text, text: next.text, ...(next.isError ? { isError: true as const } : {}) }
   })
   on('turn.start', ($, e) => ({ turnId: e.turnId }))
   on('turn.complete', ($, e) => ({ text: e.answer }))
@@ -41,6 +43,7 @@ const band = (surface: (typeof SURFACES)[number]) =>
     component: 'AbovePrompt',
     props: {
       hasSurvey: false,
+      isCollapsed: false,
       isWorking: false,
       maxRows: 10,
       bodyColumns: 80,
@@ -80,6 +83,54 @@ test('verification after the last edit leaves no band', async ($, on) => {
   for (const surface of SURFACES) {
     expect(await isBandShown($, surface)).toBe(false)
   }
+})
+
+test('a backgrounded, interrupted or timed-out check cannot verify edits', async ($, on) => {
+  const bottom = engine(on)
+  for (const result of [
+    { stdout: '', stderr: '', interrupted: true },
+    { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'running' },
+    { stdout: '', stderr: '', interrupted: false, timedOutAfterMs: 120_000 },
+  ]) {
+    await startTurn($)
+    bottom.next = { isError: false, text: 'ok' }
+    await edit($)
+    bottom.next = { isError: false, text: '', result }
+    await bash($, 'npm test')
+    await endTurn($)
+    expect(await isBandShown($, 'terminal')).toBe(true)
+  }
+  bottom.next = { isError: false, text: 'ok' }
+  await $.tool.call({ tool: 'Bash', command: 'npm test', run_in_background: true })
+  expect(await isBandShown($, 'terminal')).toBe(true)
+  await bash($, 'npm test')
+  expect(await isBandShown($, 'terminal')).toBe(false)
+})
+
+test('a check started before a later edit cannot verify that edit', async ($, on) => {
+  const bottom = engine(on)
+  let release: () => void = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  let announce: () => void = () => {}
+  const started = new Promise<void>(resolve => { announce = resolve })
+  bottom.before = async tool => {
+    if (tool === 'Bash') {
+      announce()
+      await held
+    }
+  }
+  await startTurn($)
+  await edit($)
+  const checking = bash($, 'npm test')
+  await started
+  await edit($)
+  release()
+  await checking
+  await endTurn($)
+  expect(await isBandShown($, 'terminal')).toBe(true)
+  bottom.before = undefined
+  await bash($, 'npm test')
+  expect(await isBandShown($, 'terminal')).toBe(false)
 })
 
 test('a turn with no edits leaves the band up until a check passes', async ($, on) => {
@@ -178,6 +229,10 @@ test('a successful shell exit does not verify skipped, negated or discarded chec
     '/usr/bin/env --version npm test',
     'command -v pytest',
     'command -V pytest',
+    'bash -n -c tsc',
+    'bash -o noexec -c tsc',
+    'xargs -r tsc < /dev/null',
+    'find /dev/null -type d -exec tsc {} +',
     'timeout --help 1 npm test',
     'nice --version npm test',
     'nohup --help npm test',

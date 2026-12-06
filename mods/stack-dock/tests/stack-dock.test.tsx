@@ -163,7 +163,9 @@ function world(on: On): World {
     yield { stream: 'stderr' as const, text: ' Container app-web  Start' }
     yield { stream: 'stderr' as const, text: 'ing\n' }
     for (const chunk of w.up.progress ?? []) yield chunk
-    if (w.up.error !== undefined) throw new Error(w.up.error)
+    // A hook throwing is skipped by the engine; deny rejects the caller's stream with the
+    // diagnostic, as an actual process failure does, after the chunks already delivered.
+    if (w.up.error !== undefined) return { deny: w.up.error }
     if (w.up.pauseAfterProgressMs !== undefined) await w.clock.sleep(w.up.pauseAfterProgressMs)
     if (w.up.stderr !== '') yield { stream: 'stderr' as const, text: w.up.stderr }
     if (w.up.code === 0) {
@@ -186,7 +188,7 @@ const band = (surface: (typeof SURFACES)[number]) =>
     plugin: 'stack-dock',
     surface,
     component: 'AbovePrompt',
-    props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
   }) as const
 
 const bandShows = async ($: Engine, text: RegExp) => {

@@ -5,7 +5,7 @@ import type { Failure, Problem, Result, Run, Tree } from '../types'
 
 import type { Mode } from './runthrough'
 import { clockText, failureLabel, fixPrompt, hash, lineSplitter, listedEvents, logReader, planJobs, problemText, rerunJobId, runArgv, secsText, withJobResults } from './runthrough'
-import { untrackedHashes } from './fingerprint'
+import { readChanges } from './fingerprint'
 
 const PANE = 'ci-rehearsal'
 const PANE_TITLE = 'ローカル CI'
@@ -85,12 +85,8 @@ async function measure($: Api): Promise<Tree | null> {
   if (isCommitted) {
     return { key: hash(`${picked.event}\n${head}`), ...picked }
   }
-  const patch = await git($, ['diff', 'HEAD'])
-  // -z: the names as they are, not quoted as core.quotePath quotes a non-ASCII one.
-  const untracked = (await git($, ['ls-files', '-z', '--others', '--exclude-standard'])).split('\0').filter(name => name !== '')
-  // An untracked file's content is in no diff: every one's blob hash stands for it, in one process.
-  const blobs = await untrackedHashes($, untracked)
-  return { key: hash(`${picked.event}\n${head}\n${patch}\n${untracked.join('\0')}\n${blobs}`), ...picked }
+  const changes = await readChanges($, 'HEAD')
+  return { key: hash(`${picked.event}\n${head}\n${changes.fingerprint}`), ...picked }
 }
 
 async function refresh($: Api) {
@@ -100,7 +96,7 @@ async function refresh($: Api) {
     await update($, measurementProblem, () => null)
   } catch (err) {
     now = null
-    await update($, measurementProblem, () => ({ kind: 'measurement', text: `変更の計測に失敗しました: ${String(err).slice(0, 160)}` }))
+    await update($, measurementProblem, (): Problem => ({ kind: 'measurement', text: `変更の計測に失敗しました: ${String(err).slice(0, 160)}` }))
   }
   await update($, tree, () => now)
   await setStatus($)
@@ -179,20 +175,22 @@ async function rehearse($: Api, how: { mode: Mode; only?: string }) {
   let stderr = ''
   let code: number | null | undefined
   let startError: string | undefined
+  const observe = async (line: string) => {
+    const seen = log.read(line)
+    if (seen.job !== undefined || seen.isJobDone === true) {
+      const job = seen.job
+      await update($, run, r => (r === null ? r : { ...r, job: job ?? r.job, done: r.done + (seen.isJobDone === true ? 1 : 0) }))
+    }
+  }
   try {
     for await (const chunk of stream) {
       if (chunk.stream === 'stderr') {
         stderr = (stderr + chunk.text).slice(-4000)
         continue
       }
-      for (const line of split(chunk.text)) {
-        const seen = log.read(line)
-        if (seen.job !== undefined || seen.isJobDone === true) {
-          const job = seen.job
-          await update($, run, r => (r === null ? r : { ...r, job: job ?? r.job, done: r.done + (seen.isJobDone === true ? 1 : 0) }))
-        }
-      }
+      for (const line of split(chunk.text)) await observe(line)
     }
+    for (const line of split.flush()) await observe(line)
     code = (await stream.result).code
   } catch (err) {
     startError = /ENOENT|not found|no such file/i.test(String(err)) ? 'runthrough が見つかりません（PATH）' : String(err).slice(0, 200)
@@ -224,6 +222,8 @@ async function rehearse($: Api, how: { mode: Mode; only?: string }) {
     $.ui.toast(summary.ok ? `CI ${scope}✅ ${summary.jobs.length} jobs 通過` : `CI ${scope}❌ ${failures.length}件の失敗`)
   }
   await update($, run, () => null)
+  // A completed run still belongs to the tree captured before it started.
+  await refresh($)
   await setStatus($)
 }
 

@@ -3,7 +3,8 @@ import type { Register } from 'claude-code'
 
 import type { Failure } from '../types'
 
-import { isVerification, skipsHooks } from './shell'
+import { skipsHooks } from './shell'
+import { completionOf, editClock, verificationVerdict } from './execution'
 
 const isPending = atom({ plugin: 'done-gate', key: 'isPending' } as const, false)
 const hasEditedThisTurn = atom({ plugin: 'done-gate', key: 'hasEditedThisTurn' } as const, false)
@@ -41,6 +42,7 @@ export const nudgeText = (plugin: string, command: string) =>
   ].join('\n')
 
 export const register: Register = on => {
+  const editing = editClock()
   on('tool.call', { tool: 'Bash' }, ($, e, next) =>
     skipsHooks(e.command)
       ? {
@@ -60,16 +62,21 @@ export const register: Register = on => {
   })
 
   on('tool.call', { tool: EDIT_TOOLS }, async ($, e, next) => {
-    const ran = await next(e)
-    if (ran.deny === undefined && ran.isError !== true) {
-      await update($, isPending, () => true)
-      await update($, hasEditedThisTurn, () => true)
+    const edit = editing.begin()
+    try {
+      const ran = await next(e)
+      if (ran.deny === undefined && ran.isError !== true) {
+        await update($, isPending, () => true)
+        await update($, hasEditedThisTurn, () => true)
+      }
+      return ran
+    } finally {
+      edit.finish()
     }
-
-    return ran
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const ticket = editing.snapshot()
     const ran = await next(e)
     if (ran.deny !== undefined) {
       return ran
@@ -77,10 +84,12 @@ export const register: Register = on => {
 
     const command = normalizeCommand(e.command)
     if (ran.isError !== true) {
+      const completion = completionOf(e, ran)
+      if (completion.kind !== 'success') return ran
       // Only a check that passed verifies the edits: a failing one leaves them unverified.
-      if (isVerification(e.command)) {
-        await update($, isPending, () => false)
-        await update($, isFlagged, () => false)
+      if (verificationVerdict(e.command, completion) === 'passed') {
+        await update($, isPending, pending => editing.isCurrent(ticket) ? false : pending)
+        await update($, isFlagged, flagged => editing.isCurrent(ticket) ? false : flagged)
       }
       await update($, failures, all => {
         const { [command]: _, ...rest } = all

@@ -122,7 +122,7 @@ function world(on: On, gh: Gh): Seen {
 }
 
 const START = { cwd: '/w/app', surface: 'terminal', isInteractive: true } as const
-const RUN = { command: 'pr', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } } as const
+const RUN = { command: 'pr-lamp', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } } as const
 const type = ($: Engine) => $.prompt.submit({ text: 'next', origin: { kind: 'composer' }, wait: false })
 
 describe('lamp', () => {
@@ -281,6 +281,9 @@ describe('lamp', () => {
     // Capped again, the notice counts what it already left out, not itself.
     const again = cappedFeed([...kept, ...many])
     expect(Number(/^(\d+)/.exec(again[0] ?? '')?.[1])).toBe(Number(/^(\d+)/.exec(kept[0] ?? '')?.[1]) + 60 + kept.length - 1 - (again.length - 1))
+    // Reloading a session from before the command rename keeps the omitted count.
+    expect(cappedFeed(['3 earlier change(s) left out here; see /pr.', 'latest']))
+      .toEqual(['3 earlier change(s) left out here; see /pr-lamp.', 'latest'])
   })
 
   test('a failed log loses its job, step and timestamp columns', () => {
@@ -426,7 +429,7 @@ describe('pr-lamp in a session', () => {
     expect(seen.status.at(-1)).toContain('#42')
   })
 
-  test('on a branch without one, follows the pull request the session pushes to, then /pr clear lets go', async ($, on) => {
+  test('on a branch without one, follows the pull request the session pushes to, then /pr-lamp clear lets go', async ($, on) => {
     const gh: Gh = { pr: null, threads: [], log: '', named: { 'review/second-pass': PR({ number: 2, headRefName: 'review/second-pass' }) } }
     const seen = world(on, gh)
     const clock = mock.clock(on, { now: 0 })
@@ -467,7 +470,7 @@ describe('pr-lamp in a session', () => {
     expect(seen.runs.length).toBe(asked)
   })
 
-  test('without gh it stays quiet and /pr says why', async ($, on) => {
+  test('without gh it stays quiet and /pr-lamp says why', async ($, on) => {
     const seen = world(on, { pr: null, threads: [], log: '', isMissing: true })
     const clock = mock.clock(on, { now: 0 })
     await $.session.start(START)

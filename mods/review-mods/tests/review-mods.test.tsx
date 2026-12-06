@@ -3,7 +3,7 @@ import type { Engine, MockClock } from 'claude-code/testing'
 import type { ModelForkResult, On, RenderElement } from 'claude-code'
 
 import type { Reviewer } from '../types'
-import { REVIEWERS, MAX_INPUT, cutToBytes, diffInput, fixPrompt, hash, mergeReviews, parseReview, parseShortstat, readAgyEvent, readCodexEvent, readPrintEvent, reviewArgv, reviewersOf } from '../hooks/reviewers'
+import { REVIEWERS, MAX_INPUT, cutToBytes, diffInput, fixPrompt, hash, mergeReviews, parseReview, readAgyEvent, readCodexEvent, readPrintEvent, reviewArgv, reviewersOf } from '../hooks/reviewers'
 
 const SURFACES = ['terminal', 'desktop'] as const
 
@@ -70,6 +70,7 @@ type World = {
   normalizeLineEndings: boolean
   // Untracked files by name, each with the blob hash git would give its content.
   untracked: Record<string, string>
+  executable: string[]
   links: Record<string, string>
   nonFiles: string[]
   gitFailure?: string
@@ -98,9 +99,8 @@ type World = {
   inputs: Partial<Record<Reviewer, string>>
   // Where each reviewer was started, when not the session's directory.
   cwds: Partial<Record<Reviewer, string>>
-  // Reading the file list for claude or agy waits this long on the clock; the first read, for the intent, does not.
-  listDelayMs?: number
-  listReads: number
+  // A concurrent edit while the model prepares the intent must not replace the captured patch.
+  forkChangePatch?: string
   // What the session's fork answers when asked for the brief, and every prompt it was asked.
   fork: ModelForkResult | 'throws'
   forkPrompts: string[]
@@ -137,13 +137,13 @@ function world(on: On): World {
     statPaths: [],
     normalizeLineEndings: false,
     untracked: {},
+    executable: [],
     links: {},
     nonFiles: [],
     refs: [],
     branch: 'main',
     holdingHead: [],
     basePatch: 'diff --git a/m.py b/m.py\n+def avg(xs):\ndiff --git a/n.py b/n.py\n+x = 1\n',
-    listReads: 0,
     fork: { isAnswered: false, reason: 'nothing-to-fork' },
     forkPrompts: [],
     commitLog: '\x1efeat: avg を足す\n\n空リストは 0 を返すと決めた\n\n\x1echore: n.py\n\n',
@@ -169,6 +169,7 @@ function world(on: On): World {
   on('model.fork', async ($, e) => {
     w.forkPrompts.push(e.prompt)
     if (w.forkDelayMs !== undefined) await w.clock.sleep(w.forkDelayMs)
+    if (w.forkChangePatch !== undefined) w.patch = w.forkChangePatch
     if (w.fork === 'throws') throw new Error('overloaded')
     return { value: w.fork }
   })
@@ -180,7 +181,9 @@ function world(on: On): World {
     // Fault injection names the Git operation independently of clean-filter mode.
     const allUntracked = e.argv.at(-1) === ':/'
     const scopedArgv = allUntracked ? e.argv.slice(0, -2) : e.argv
-    const argv = scopedArgv.filter(arg => arg !== '--no-filters').join(' ')
+    const capture = e.argv.includes('--numstat')
+    const format = new Set(['--no-filters', '--full-name', ...(capture ? ['--numstat', '-z', '--patch', '--full-index', '--no-ext-diff', '--no-textconv', '--no-color', '--no-relative', '--ignore-submodules=none', '--src-prefix=a/', '--dst-prefix=b/'] : [])])
+    const argv = scopedArgv.filter(arg => !format.has(arg)).join(' ')
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: argv === w.gitTruncated } }) as never
     const failed = () => ({ value: { exitCode: 128, stdout: '', stderr: 'cannot read the working tree' } }) as never
     if (argv === w.gitFailure) return failed()
@@ -216,24 +219,30 @@ function world(on: On): World {
     if (argv === 'git symbolic-ref --short refs/remotes/origin/HEAD') return w.originHead === undefined ? { value: { exitCode: 1, stdout: '', stderr: '' } } as never : ok(`${w.originHead}\n`)
     if (e.argv[1] === 'rev-parse' && e.argv[2] === '--verify') return w.refs.includes(e.argv[4]!.replace('^{commit}', '')) ? ok('def\n') : { value: { exitCode: 1, stdout: '', stderr: '' } } as never
     if (e.argv[1] === 'merge-base' && w.refs.includes(e.argv[2]!) && w.isUnrelated !== true) return ok('mb1\n')
+    if (capture && argv === 'git diff mb1') return ok(w.basePatch === '' ? '' : `2\t0\tm.py\0${'2\t0\tn.py'}\0\0${w.basePatch}`)
+    if (capture && argv === 'git diff HEAD') return ok(w.patch === '' ? '' : `3\t0\tm.py\0\0${w.patch}`)
     if (argv === 'git diff mb1 --shortstat') return ok(w.basePatch === '' ? '' : ' 2 files changed, 4 insertions(+)\n')
     if (argv === 'git diff mb1') return ok(w.basePatch)
     if (argv === 'git diff -z --name-only mb1') return ok('m.py\0n.py\0')
     if (argv === 'git log --format=%x1e%B mb1..HEAD') return ok(w.commitLog)
     if (argv === 'git diff -z --name-only HEAD') {
-      if (w.listDelayMs !== undefined && w.listReads++ > 0) await w.clock.sleep(w.listDelayMs)
       return ok(w.patch === '' ? '' : 'm.py\0')
     }
     if (argv === 'git diff HEAD --shortstat') return ok(w.patch === '' ? '' : ' 1 file changed, 3 insertions(+)\n')
     if (argv === 'git diff HEAD') return ok(w.patch)
     if (argv === 'git ls-files -z --others --exclude-standard') {
+      if (e.argv.includes('--full-name')) {
+        const below = w.cwd === w.repoRoot ? '' : `${w.cwd.slice(w.repoRoot.length + 1)}/`
+        return ok([...Object.keys(w.untracked).map(name => `${below}${name}`), ...(allUntracked ? Object.keys(w.rootUntracked) : [])].map(name => `${name}\0`).join(''))
+      }
       const prefix = '../'.repeat(w.cwd === w.repoRoot ? 0 : w.cwd.slice(w.repoRoot.length + 1).split('/').length)
       const outside = allUntracked ? Object.keys(w.rootUntracked).map(name => `${prefix}${name}`) : []
       return ok([...Object.keys(w.untracked), ...outside].map(name => `${name}\0`).join(''))
     }
-    if (argv === 'git ls-files -z --full-name --others --exclude-standard') {
-      const below = w.cwd === w.repoRoot ? '' : `${w.cwd.slice(w.repoRoot.length + 1)}/`
-      return ok([...Object.keys(w.untracked).map(name => `${below}${name}`), ...(allUntracked ? Object.keys(w.rootUntracked) : [])].map(name => `${name}\0`).join(''))
+    if (e.argv.includes('--no-index') && e.argv.includes('--raw')) {
+      const name = e.argv.at(-1) ?? ''
+      const mode = w.executable.includes(name) ? '100755' : '100644'
+      return { value: { exitCode: 1, stdout: `:000000 ${mode} ${'0'.repeat(40)} ${'0'.repeat(40)} A\0${name}\0`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (argv === 'git hash-object --stdin-paths') {
       if (w.hashOutput !== undefined) return ok(w.hashOutput)
@@ -264,7 +273,8 @@ function world(on: On): World {
       }).join(''))
     }
     if (e.argv.slice(0, 8).join(' ') === 'git diff --no-index --no-ext-diff --no-textconv --no-color -- /dev/null') {
-      const name = e.argv[8]!
+      const absolute = normalizedPath(`${e.init?.cwd ?? w.cwd}/${e.argv[8]!}`)
+      const name = absolute.startsWith(`${w.cwd}/`) ? absolute.slice(w.cwd.length + 1) : e.argv[8]!
       return name in w.links
         ? { value: { exitCode: 1, stdout: `new file mode 120000\n+${w.links[name]}\n`, stderr: '', isStdoutTruncated: argv === w.gitTruncated } } as never
         : failed()
@@ -315,7 +325,7 @@ const band = (surface: (typeof SURFACES)[number]) =>
     plugin: 'review-mods',
     surface,
     component: 'AbovePrompt',
-    props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
   }) as const
 
 const endTurn = ($: Engine) => $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
@@ -338,7 +348,7 @@ const pane = {
 
 describe('reviewers', () => {
   test('codex runs exec in the read-only sandbox with the schema, never review', () => {
-    const argv = reviewArgv('codex', { kind: 'uncommitted' }, '/p/hooks/schema.json')
+    const argv = reviewArgv('codex', { kind: 'uncommitted' }, '/p/hooks/schema.json', { root: '/w/app', text: '' })
     expect(argv.slice(0, 4)).toEqual(['codex', 'exec', '--sandbox', 'read-only'])
     expect(argv).toContain('--output-schema')
     expect(argv).not.toContain('review')
@@ -346,7 +356,7 @@ describe('reviewers', () => {
   })
 
   test('claude runs in print mode with only the tools that read, and nobody to ask', () => {
-    const argv = reviewArgv('claude', { kind: 'uncommitted' }, '/p/hooks/schema.json')
+    const argv = reviewArgv('claude', { kind: 'uncommitted' }, '/p/hooks/schema.json', { root: '/w/app', text: '' })
     expect(argv[0]).toBe('claude')
     // No Bash: `git diff --output=<file>` writes, and the person's settings may auto-allow sandboxed commands.
     expect(argv[argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob')
@@ -377,7 +387,7 @@ describe('reviewers', () => {
 
   test('every reviewer is told to leave out YAGNI and untraceable findings and to name the trigger', () => {
     for (const reviewer of REVIEWERS) {
-      const prompt = reviewArgv(reviewer, { kind: 'uncommitted' }, '/p/hooks/schema.json').at(-1)!
+      const prompt = reviewArgv(reviewer, { kind: 'uncommitted' }, '/p/hooks/schema.json', { root: '/w/app', text: '' }).at(-1)!
       expect(prompt).toContain('Not defects: over-engineering or YAGNI')
       expect(prompt).toContain('Report only what you can trace through the code.')
       expect(prompt).toContain('the concrete input or state that triggers the failure')
@@ -420,7 +430,6 @@ describe('reviewers', () => {
     expect(readCodexEvent(JSON.stringify({ type: 'turn.failed', error: { message: 'boom' } })).failure).toBe('boom')
     // A malformed record could be a truncated failure after an otherwise valid answer.
     expect(readCodexEvent('not json').failure).toBeDefined()
-    expect(parseShortstat(' 2 files changed, 10 insertions(+), 1 deletion(-)')).toEqual({ files: 2, insertions: 10, deletions: 1 })
   })
 
   test('reads progress, the schema-held answer and failure from print-mode events', () => {
@@ -574,19 +583,19 @@ describe('three reviewers', () => {
     await ui.unmount()
   })
 
-  test('中止 while the diff is read starts neither claude nor agy afterwards', async ($, on) => {
+  test('中止 after the diff is captured but while intent is prepared starts no reviewer afterwards', async ($, on) => {
     const w = world(on)
-    w.listDelayMs = 5_000
+    w.forkDelayMs = 5_000
     setChildren(w, { ...OK, hangMs: 60_000 })
     await $.session.start(START)
     const ui = await $.ui.mount(band('terminal'))
     await ui.press({ key: 'review' })
     await w.clock.advance(1_000)
     await ui.press({ key: 'cancel' })
-    // The read in flight still ends, then the run does, with nothing started after the press.
+    // The pending prerequisite still ends, then the run does, with nothing started after the press.
     await w.clock.advance(5_000)
     await w.clock.settle()
-    expect(w.spawned.map(argv => argv[0])).toEqual(['codex'])
+    expect(w.spawned.map(argv => argv[0])).toEqual([])
     expect(await ui.find({ key: 'cancel' })).toBeUndefined()
     await ui.unmount()
   })
@@ -599,13 +608,13 @@ describe('three reviewers', () => {
     const ui = await $.ui.mount(band('terminal'))
     await ui.press({ key: 'review' })
     await w.clock.settle()
-    // 180 KB: whole for claude, cut for agy.
+    // 180 KB: whole for claude, cut for codex and agy.
     const said = await ui.find({ type: 'Text', text: /指摘なし/ })
-    expect(said?.text).toContain('agy は差分の一部のみ')
+    expect(said?.text).toContain('codex・agy は差分の一部のみ')
     expect(said?.text).not.toContain('claude は')
     expect(said?.props.color).toBe('yellow')
     expect(await ui.find({ key: 'again' })).toBeUndefined()
-    expect(w.status.at(-1)).toBe('🔍 review 0件 · agy は差分の一部のみ')
+    expect(w.status.at(-1)).toBe('🔍 review 0件 · codex・agy は差分の一部のみ')
     await ui.unmount()
   })
 
@@ -626,6 +635,27 @@ const USAGE = { input_tokens: 1_000, output_tokens: 200, cache_read_input_tokens
 const BRIEF = '## 目的と仕様\navg は平均を返す。空リストでは 0 を返す。\n## 意思決定\n例外ではなく 0 を返す（呼び出し側が空を想定しないため）。'
 
 describe('intent', () => {
+  test('every reviewer receives the captured patch even when files change while intent is prepared', async ($, on) => {
+    const w = world(on)
+    const captured = w.patch
+    w.forkChangePatch = 'diff --git a/m.py b/m.py\n+changed while preparing intent\n'
+    await $.session.start(START)
+    const ui = await $.ui.mount(band('terminal'))
+    await ui.press({ key: 'review' })
+    await w.clock.settle()
+    expect(w.inputs.claude).toContain(captured)
+    for (const reviewer of ['codex', 'agy']) {
+      const prompt = w.spawned.find(argv => argv[0] === reviewer)?.at(-1)
+      expect(prompt).toContain(captured)
+      expect(prompt).not.toContain('changed while preparing intent')
+    }
+    expect(w.inputs.claude).not.toContain('changed while preparing intent')
+    expect(w.cwds.codex).toBe('/w/app')
+    expect((await ui.find({ type: 'Text', text: /古い/ }))?.text).toContain('前回の2件は古い')
+    expect(await ui.find({ key: 'fix' })).toBeUndefined()
+    await ui.unmount()
+  })
+
   test('every reviewer is handed the session brief and the commit messages as quoted data', async ($, on) => {
     const w = world(on)
     w.refs = ['origin/main']
@@ -752,7 +782,7 @@ describe('band', () => {
     expect(w.inputs.claude).toContain('+def avg(xs):')
     expect(Object.keys(w.inputs)).toEqual(['claude'])
     expect(w.spawned.find(argv => argv[0] === 'agy')?.at(-1)).toContain('+def avg(xs):')
-    expect(w.spawned.find(argv => argv[0] === 'codex')?.at(-1)).toContain('git diff HEAD')
+    expect(w.spawned.find(argv => argv[0] === 'codex')?.at(-1)).toContain('+def avg(xs):')
     // agy starts in the mod's workspace, where its read-only agent is defined.
     expect(w.cwds.agy).toMatch(/\/agy$/)
     expect(w.cwds.claude).toBe('/w/app')
@@ -790,7 +820,8 @@ describe('band', () => {
     await w.clock.settle()
     await ui.unmount()
     const codex = w.spawned.find(argv => argv[0] === 'codex')
-    expect(codex?.at(-1)).toContain('`git diff mb1`')
+    expect(codex?.at(-1)).toContain('where it left origin/main')
+    expect(codex?.at(-1)).toContain('diff --git a/n.py b/n.py')
     expect(codex?.at(-1)).toContain('uncommitted')
     expect(w.inputs.claude).toContain('diff --git a/n.py b/n.py')
   })
@@ -958,7 +989,7 @@ describe('band', () => {
       await w.clock.settle()
       expect(await ui.find({ type: 'Text', text: /指摘なし/ })).toBeDefined()
       setChildren(w, { stderr: 'incomplete latest review', code: 1 })
-      await $.command.run({ command: 'review-diff', args: '' })
+      await $.command.run({ command: 'review-diff', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })
       await w.clock.settle()
       expect(await ui.find({ type: 'Text', text: /失敗/ })).toBeDefined()
       if (action === 'dismiss') {
@@ -1089,6 +1120,22 @@ describe('band', () => {
     await ui.unmount()
   })
 
+  for (const surface of SURFACES) {
+    test(`an untracked executable-bit change makes the review old on ${surface}`, async ($, on) => {
+      const w = world(on)
+      w.untracked = { 'new.sh': '#!/bin/sh\nexit 0\n' }
+      await $.session.start(START)
+      const ui = await $.ui.mount(band(surface))
+      await ui.press({ key: 'review' })
+      await w.clock.settle()
+      expect(await ui.find({ key: 'fix' })).toBeDefined()
+      w.executable = ['new.sh']
+      await endTurn($)
+      expect((await ui.find({ type: 'Text', text: /未レビュー/ }))?.text).toContain('古い')
+      await ui.unmount()
+    })
+  }
+
   test('a raw untracked edit invalidates review even when Git clean filters normalize it away', async ($, on) => {
     const w = world(on)
     w.normalizeLineEndings = true
@@ -1160,7 +1207,7 @@ describe('band', () => {
     const ui = await $.ui.mount(band('terminal'))
     expect(await ui.find({ type: 'Text', text: /確認できません/ })).toBeDefined()
     expect(await ui.find({ key: 'review' })).toBeUndefined()
-    await $.command.run({ command: 'review-diff', args: '' })
+    await $.command.run({ command: 'review-diff', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })
     await w.clock.settle()
     expect(w.spawned).toHaveLength(0)
     await ui.unmount()

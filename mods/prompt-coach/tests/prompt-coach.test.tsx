@@ -14,7 +14,7 @@ const BAND = {
   plugin: 'prompt-coach',
   component: 'AbovePrompt',
   props: {
-    hasSurvey: false,
+    hasSurvey: false, isCollapsed: false,
     isWorking: false,
     maxRows: 10,
     bodyColumns: 100,

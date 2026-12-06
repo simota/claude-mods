@@ -49,12 +49,12 @@ describe('journey', () => {
     const token = stepsOf('computer', { action: 'type', text: 'ghp_abcdefghijklmnopqrstuvwxyz0123456789' }, refs, 'https://a.test/x', 4)
     const go = stepsOf('navigate', { url: 'https://a.test/cb?code=abc&access_token=xyz123&page=2' }, refs, '', 5)
     const j = { name: 'login', startedAt: 0, isRecording: false, steps: [...fill, ...email, ...click, ...typed, ...token, ...go] }
-    const all = JSON.stringify(j) + markdownOf(j) + playwrightOf(j)
+    const all = JSON.stringify(j) + markdownOf(j, 6) + playwrightOf(j)
     for (const secret of ['hunter2!', '493021', 'ghp_abcdefghij', 'xyz123']) expect(all).not.toContain(secret)
     expect(all).toContain('me@a.test')
     expect(all).toContain('page=2')
     expect(playwrightOf(j)).toContain('process.env.JOURNEY_SECRET_1')
-    expect(markdownOf(j)).toContain('記録していません')
+    expect(markdownOf(j, 6)).toContain('記録していません')
   })
 
   test('a password typed after Tab or a click by coordinates, or under a label the list missed, is not kept', () => {

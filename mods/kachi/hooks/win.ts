@@ -4,7 +4,9 @@
 import type { Band, CheckRecord, Edits, Locale, Tier } from '../types'
 
 import type { Parsed, Simple, Statuses } from './shell'
-import { innerText, isVerification, parse, program, statusWithCommand } from './shell'
+import { canFailBeforeCommand, canSkipCommand, innerText, isVerification, parse, program, statusWithCommand } from './shell'
+import { exitCodeOf } from './execution'
+export { exitCodeOf } from './execution'
 
 /** The most of a command's output any parser here reads: its last 4 KiB. */
 export const TAIL = 4096
@@ -110,12 +112,6 @@ function isQuietScript(tail: string): boolean {
 // failing on ENOENT or asserting "permission denied" is still a failure.
 const NOT_RUN = /^(?:[^\s:]+: )+(?:command not found|No such file or directory|[Pp]ermission denied|Operation not permitted)(?:: \S+)?\s*$|Missing script|ERR_PNPM_NO_SCRIPT|No rule to make target/m
 
-/** The exit status a failed Bash call reports in its first line, when it reports one. */
-export const exitCodeOf = (text: string): number | undefined => {
-  const match = /^Exit code (\d{1,3})\b/.exec(text.slice(0, 32))
-  return match === null ? undefined : Number(match[1])
-}
-
 // ---- which check ------------------------------------------------------------------------
 
 /** A check by its program and check word (`pnpm test`, `cargo clippy`, `tsc`), and the words that narrow what it runs. */
@@ -203,6 +199,8 @@ export type Reading = {
   proof: Proof | undefined
   /** No known output redirection prevents silence from being this check's own output. */
   canReadQuiet: boolean
+  /** Failure can come from a redirect or launcher before this check starts. */
+  canFailBeforeRun: boolean
   index: number
 }
 
@@ -274,7 +272,14 @@ function checkIn(words: readonly string[], depth: number, dir: string, index: nu
   const inner = innerText(words)
   if (inner !== undefined) {
     if (depth >= MAX_DEPTH) return undefined
-    const found = walk(parse(inner), depth + 1, dir, index, walker)
+    let found = walk(parse(inner), depth + 1, dir, index, walker)
+    if (found !== undefined && canSkipCommand(words)) {
+      found = { ...found, isStatus: false, isExecuted: false, proof: found.proof === undefined ? undefined : {
+        ...found.proof,
+        withoutPass: { ...found.proof.withoutPass, success: true },
+        withoutRun: { ...found.proof.withoutRun, success: true },
+      } }
+    }
     const hidden = (status: Statuses): Statuses => ({ success: status.success || status.failure, failure: status.success || status.failure })
     return found !== undefined && !passesStatus(words)
       ? { ...found, isStatus: false, proof: found.proof === undefined ? undefined : {
@@ -287,7 +292,7 @@ function checkIn(words: readonly string[], depth: number, dir: string, index: nu
   const found = asCheck(words)
   const check = found === undefined ? undefined : named(found.words, found.scope, words.length > MAX_WORDS, { dir, root: walker.root })
   return check === undefined ? undefined : {
-    check, isStatus: true, isExecuted: true, canReadQuiet: true, index,
+    check, isStatus: true, isExecuted: true, canReadQuiet: true, canFailBeforeRun: false, index,
     proof: { withoutPass: { success: false, failure: true }, withoutRun: { success: false, failure: false }, whenPassed: { success: true, failure: false } },
   }
 }
@@ -330,6 +335,7 @@ function walk(parsed: Parsed, depth: number, start: string, index: number, walke
       isStatus: isStatus && proof?.withoutPass.success === false,
       isExecuted: proof?.withoutRun.success === false,
       canReadQuiet: found.canReadQuiet && !hidesOutput(commands[k] as Simple),
+      canFailBeforeRun: found.canFailBeforeRun || canFailBeforeCommand(commands[k] as Simple),
     }
   }
   for (let k = last; k >= 0; k--) {
@@ -496,7 +502,14 @@ export function classify(outcome: BashOutcome, scanned: Scan = scanCommand(outco
   const isMarked = (failCount ?? 0) > 0 || FAIL_MARK.test(tail)
   if (reading.isStatus) {
     if (!outcome.isError) return { kind: 'pass', check, isZeroRun: isZeroRun(tail, outcome.command), index }
-    return !isMarked && NOT_RUN.test(tail.slice(-1024)) ? IGNORE : { kind: 'fail', check, failCount, index }
+    if (isMarked) return { kind: 'fail', check, failCount, index }
+    if (NOT_RUN.test(tail.slice(-1024))) return IGNORE
+    // Success proving a check passed does not mean failure proves it failed.
+    // A prefix may have skipped it, or a suffix may have failed after it passed.
+    if (reading.canFailBeforeRun || reading.proof?.withoutRun.failure !== false) return IGNORE
+    return reading.proof.whenPassed.failure === false
+      ? { kind: 'fail', check, failCount, index }
+      : { kind: 'unread', check, index }
   }
   // The status is another command's or inverted: only this check's own output can decide.
   // Even printed passes need execution evidence and a success compatible with that status.
@@ -857,18 +870,30 @@ const HEAD = 0xeafff0
 export const framesFor = (tier: Tier) => (tier === 4 ? 36 : tier === 3 ? 24 : 16)
 
 function mix(from: number, to: number, t: number): number {
-  const channel = (shift: number) => {
-    const a = (from >> shift) & 255
-    const b = (to >> shift) & 255
-    return Math.round(a + (b - a) * t) << shift
-  }
-  return channel(16) | channel(8) | channel(0)
+  const r = Math.round(((from >> 16) & 255) + (((to >> 16) & 255) - ((from >> 16) & 255)) * t)
+  const g = Math.round(((from >> 8) & 255) + (((to >> 8) & 255) - ((from >> 8) & 255)) * t)
+  const b = Math.round((from & 255) + ((to & 255) - (from & 255)) * t)
+  return (r << 16) | (g << 8) | b
 }
+
+function rasterCell(glyph: number, color: number): string {
+  const view = new DataView(new ArrayBuffer(12))
+  view.setUint32(0, glyph, true)
+  view.setUint32(4, color, true)
+  view.setUint32(8, DEFAULT, true)
+  return btoa(String.fromCharCode(...new Uint8Array(view.buffer)))
+}
+
+// A Raster cell is 12 bytes, exactly four base64 groups. Joining encoded cells
+// therefore produces the same wire format without rebuilding every cell/frame.
+const DIM_CELL = rasterCell(RULE, DIM)
+const BLANK_CELL = rasterCell(BLANK, DEFAULT)
+const HEAD_CELL = rasterCell(RULE, HEAD)
+const TRAIL_CELLS = Array.from({ length: TRAIL + 1 }, (_, behind) => rasterCell(RULE, mix(BRIGHT, DIM, behind / TRAIL)))
 
 /** One frame of the sweep, `cols` Raster cells packed as RasterProps wants them. */
 export function sweepFrame(cols: number, tier: Tier, frame: number): string {
   const pass = tier === 4 ? 14 : 16
-  const view = new DataView(new ArrayBuffer(cols * 12))
   const span = Math.max(1, cols - 1)
   let head = -1
   let isBack = false
@@ -883,24 +908,17 @@ export function sweepFrame(cols: number, tier: Tier, frame: number): string {
     const p = frame - (tier === 4 ? 2 * pass : pass)
     glow = Math.max(0, 1 - Math.abs(p - 4) / 4)
   }
-  for (let x = 0; x < cols; x++) {
-    let glyph = RULE
-    let color = DIM
-    if (head >= 0) {
-      const behind = isBack ? x - head : head - x
-      if (behind < 0) {
-        if (!isBack) glyph = BLANK
-      } else if (behind === 0) color = HEAD
-      else if (behind <= TRAIL) color = mix(BRIGHT, DIM, behind / TRAIL)
-    } else color = mix(DIM, BRIGHT, glow)
-    view.setUint32(x * 12, glyph, true)
-    view.setUint32(x * 12 + 4, glyph === BLANK ? DEFAULT : color, true)
-    view.setUint32(x * 12 + 8, DEFAULT, true)
+  if (head < 0) return rasterCell(RULE, mix(DIM, BRIGHT, glow)).repeat(cols)
+  if (isBack) {
+    let row = DIM_CELL.repeat(Math.min(cols, head))
+    if (head < cols) row += HEAD_CELL
+    for (let x = head + 1; x < Math.min(cols, head + TRAIL + 1); x++) row += TRAIL_CELLS[x - head]
+    return row + DIM_CELL.repeat(Math.max(0, cols - head - TRAIL - 1))
   }
-  const bytes = new Uint8Array(view.buffer)
-  let binary = ''
-  for (let k = 0; k < bytes.length; k += 4096) binary += String.fromCharCode(...bytes.subarray(k, k + 4096))
-  return btoa(binary)
+  let row = DIM_CELL.repeat(Math.min(cols, Math.max(0, head - TRAIL)))
+  for (let x = Math.max(0, head - TRAIL); x < Math.min(cols, head); x++) row += TRAIL_CELLS[head - x]
+  if (head < cols) row += HEAD_CELL
+  return row + BLANK_CELL.repeat(Math.max(0, cols - head - 1))
 }
 
 /** The band's one row once the motion has settled: what was won, never the cost the receipt keeps. */

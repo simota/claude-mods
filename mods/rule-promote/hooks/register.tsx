@@ -1,14 +1,17 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { RuleBook, RuleSeen } from '../types'
-import { addHits, candidatesOf, dismiss, emptyBook, fromStore, isPromotable, isSame, labelOf, observe, promote, reportLines, sectionText } from './rules'
+import type { RuleBatch, RuleBook, RuleId, RuleSeen } from '../types'
+import { applyBatch, candidatesOf, dismiss, emptyBook, fromStore, isPromotable, labelOf, observe, promote, reportLines, sectionText } from './rules'
+import { updateStored } from './store'
 
 const STORE_KEY = 'book'
 const SECTION_ID = 'rule-promote:rules'
 
 const book = atom({ plugin: 'rule-promote', key: 'book' } as const, emptyBook() as RuleBook)
 const seen = atom({ plugin: 'rule-promote', key: 'seen' } as const, { auditTurn: null, isFlagged: false, guardIds: [] } as RuleSeen)
+const pending = atom({ plugin: 'rule-promote', key: 'pending' } as const, null as RuleBatch | null)
+const nextBatch = atom({ plugin: 'rule-promote', key: 'nextBatch' } as const, 0)
 const section = atom({ plugin: 'rule-promote', key: 'section' } as const, null as string | null)
 const snoozed = atom({ plugin: 'rule-promote', key: 'snoozed' } as const, [] as string[])
 
@@ -20,49 +23,61 @@ const guardEntries = { plugin: 'assertion-guard', key: 'entries' } as const
 // Rules hit-rate found mostly wrong: never offered. Empty while hit-rate is off or not installed.
 const muted = { plugin: 'hit-rate', key: 'muted' } as const
 
-// $.store has no versioned write: this module's writes run one after another, each on the book
-// as stored. When another session wrote over it in between, the change is made again on theirs
-// and written once more, as hit-rate does.
+// Observation, persistence and acknowledgement run together: a failed save leaves its batch
+// pending and never consumes the detector's finding. Conditional writes protect other sessions;
+// a stored receipt also makes a retry safe when a successful write's response was lost.
 let queue: Promise<unknown> = Promise.resolve()
 
-function mutate($: EngineInterface, change: (was: RuleBook) => RuleBook): Promise<RuleBook> {
-  const run = queue.then(async () => {
-    const wrote = change(fromStore(await $.store.get(STORE_KEY)))
-    await $.store.set(STORE_KEY, wrote)
-    let stored = fromStore(await $.store.get(STORE_KEY))
-    if (!isSame(stored, wrote)) {
-      stored = change(stored)
-      await $.store.set(STORE_KEY, stored)
-    }
-    await update($, book, () => stored)
-    return stored
-  })
+function serial<T>(work: () => Promise<T>): Promise<T> {
+  const run = queue.then(work)
   queue = run.catch(() => undefined)
   return run
 }
 
-/** Counts what the detectors flagged since the last sweep. */
-async function sweep($: EngineInterface): Promise<void> {
-  const [latest, violations, isFlagged, entries] = await Promise.all([
-    $.state.get(auditLatest),
-    $.state.get(auditViolations),
-    $.state.get(flagged),
-    $.state.get(guardEntries),
-  ])
-  let hits: ReturnType<typeof observe>['hits'] = []
-  await update($, seen, was => {
-    const step = observe(was, { latest: latest.value, violations: violations.value, isFlagged: isFlagged.value, entries: entries.value })
-    hits = step.hits
-    return step.seen
-  })
-  if (hits.length === 0) return
-  const [sessionId, at] = await Promise.all([$.session.id(), $.clock.now()])
-  await mutate($, was => addHits(was, hits, sessionId, at))
+async function mutate($: EngineInterface, change: (was: RuleBook) => RuleBook): Promise<RuleBook> {
+  const stored = await updateStored($, STORE_KEY, fromStore, change)
+  await update($, book, () => stored)
+  return stored
 }
 
-async function setRule($: EngineInterface, rule: string, isPromoted: boolean): Promise<void> {
-  const at = await $.clock.now()
-  await mutate($, was => (isPromoted ? promote(was, rule, at) : dismiss(was, rule)))
+async function flush($: EngineInterface): Promise<void> {
+  const batch = await read($, pending)
+  if (batch === null) return
+  await mutate($, was => applyBatch(was, batch))
+  await update($, seen, () => batch.seen)
+  await update($, pending, () => null)
+}
+
+/** Counts what the detectors flagged since the last sweep. */
+function sweep($: EngineInterface): Promise<void> {
+  return serial(async () => {
+    await flush($)
+    const [latest, violations, isFlagged, entries] = await Promise.all([
+      $.state.get(auditLatest),
+      $.state.get(auditViolations),
+      $.state.get(flagged),
+      $.state.get(guardEntries),
+    ])
+    const step = observe(await read($, seen), { latest: latest.value, violations: violations.value, isFlagged: isFlagged.value, entries: entries.value })
+    if (step.hits.length === 0) {
+      await update($, seen, () => step.seen)
+      return
+    }
+    const [sessionId, at, stored] = await Promise.all([$.session.id(), $.clock.now(), read($, book)])
+    // A resumed session can start its local counter again; the stored high-water mark prevents
+    // it from reusing an already acknowledged batch number.
+    const applied = Object.hasOwn(stored.applied, sessionId) ? stored.applied[sessionId] ?? 0 : 0
+    const sequence = await update($, nextBatch, n => Math.max(n, applied) + 1)
+    await update($, pending, () => ({ sessionId, sequence, at, hits: step.hits, seen: step.seen }))
+    await flush($)
+  })
+}
+
+function setRule($: EngineInterface, rule: RuleId, isPromoted: boolean): Promise<void> {
+  return serial(async () => {
+    const at = await $.clock.now()
+    await mutate($, was => (isPromoted ? promote(was, rule, at) : dismiss(was, rule)))
+  })
 }
 
 export const register: Register = (on, options) => {
@@ -95,7 +110,7 @@ export const register: Register = (on, options) => {
   // self-audit's audit lands after the turn and done-gate raises its flag at turn.complete:
   // the next prompt sees both, and session.end sees what the last turn left.
   on('prompt.submit', async ($, e, next) => {
-    if (isEnabled) await sweep($)
+    if (isEnabled) await sweep($).catch(err => $.ui.log(`rule-promote: ${String(err)}`, { to: 'debug' }))
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -105,8 +120,16 @@ export const register: Register = (on, options) => {
     return done
   })
 
+  // A successful check can lower done-gate's flag and another edit raise it before the next
+  // prompt. Observe the low state after tool calls as loopback does, so that rise is a new hit.
+  on('tool.call', async ($, e, next) => {
+    const ran = await next(e)
+    if (isEnabled) await sweep($).catch(err => $.ui.log(`rule-promote: ${String(err)}`, { to: 'debug' }))
+    return ran
+  })
+
   on('session.end', async ($, e, next) => {
-    if (isEnabled) await sweep($).catch(() => undefined)
+    if (isEnabled) await sweep($).catch(err => $.ui.log(`rule-promote: ${String(err)}`, { to: 'debug' }))
     return next(e)
   })
 

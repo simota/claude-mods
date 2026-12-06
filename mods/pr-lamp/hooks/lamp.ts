@@ -20,7 +20,8 @@ export const MAX_LOGS = 3
 export const MAX_FEED_ITEMS = 30
 export const MAX_FEED_CHARS = 40_000
 
-const LEFT_OUT = /^(\d+) earlier change\(s\) left out here; see \/pr\.$/
+// Accept the old command spelling in feed state restored after a reload.
+const LEFT_OUT = /^(\d+) earlier change\(s\) left out here; see \/pr(?:-lamp)?\.$/
 
 /** The feed waiting for a prompt, cut to the newest that fit, with how many were left out (an earlier notice counted in, not itself). */
 export function cappedFeed(all: readonly string[]): string[] {
@@ -35,7 +36,7 @@ export function cappedFeed(all: readonly string[]): string[] {
     size += one.length
   }
   const dropped = earlier + items.length - kept.length
-  return dropped === 0 ? kept : [`${dropped} earlier change(s) left out here; see /pr.`, ...kept]
+  return dropped === 0 ? kept : [`${dropped} earlier change(s) left out here; see /pr-lamp.`, ...kept]
 }
 
 /** A comment's words as compared with what the session posted. */
@@ -291,7 +292,7 @@ const REVIEW_WORDS: Record<string, string> = {
 /** The status line entry while the pull request is open; a merged or closed one was told once by a toast and leaves the line. */
 export const statusLineOf = (s: PrSnapshot): string | undefined => (s.state === 'OPEN' ? statusOf(s) : undefined)
 
-/** The pull request in one line, whatever its state (`/pr` text). */
+/** The pull request in one line, whatever its state (`/pr-lamp` text). */
 export function statusOf(s: PrSnapshot): string {
   const head = `⎇ #${s.number}`
   if (s.state === 'MERGED') return `${head} 🎉 マージ済み`

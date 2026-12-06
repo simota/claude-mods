@@ -2,9 +2,11 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
+import { bookFromStore } from '../hooks/batches'
 import { addVerdicts, auditStep, guardRules, isReverted, marksOf, mutedOf, recallStep, revertedRules, thresholdOf, withoutRules } from '../hooks/verdicts'
 
 type Detectors = {
+  version?: number
   isFlagged?: boolean
   guard?: { id: string; at: number; path: string; findings: { kind: string; path: string; before?: string; after?: string }[]; isReviewed: boolean }[]
   latest?: { status: string; turnId?: string }
@@ -13,19 +15,36 @@ type Detectors = {
   book?: { key: string; fix?: { command: string; isSandboxOff: boolean; repo: string; at: number } }[]
 }
 
-type Bottom = { isError: boolean; files: Record<string, string> }
+type Bottom = {
+  isError: boolean
+  files: Record<string, string>
+  debug: string[]
+  prompts: string[]
+  result?: { stdout: string; stderr: string; interrupted: boolean; backgroundTaskId?: string; timedOutAfterMs?: number } | undefined
+  text?: string | undefined
+  before?: ((tool: string) => Promise<void>) | undefined
+  beforeRead?: ((path: string) => Promise<void>) | undefined
+}
 
 // The world beneath the plugin: the detectors' state as `d` holds it now, files the tools change, and a clock.
-function world(on: On, d: Detectors, store: Record<string, unknown> = {}): Bottom {
-  const bottom: Bottom = { isError: false, files: {} }
-  mock.store(on, store)
+function world(on: On, d: Detectors, store: Record<string, unknown> | null = {}): Bottom {
+  const bottom: Bottom = { isError: false, files: {}, debug: [], prompts: [] }
+  if (store !== null) mock.store(on, store)
   mock.clock(on, { now: 1_000 })
+  on('session.id', () => ({ value: 'session-1' }))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.end', ($, e) => ({ sessionId: e.sessionId }))
   on('command.register', ($, e) => ({ value: { command: e.name } }))
   on('turn.start', ($, e) => ({ turnId: e.turnId }))
   on('turn.complete', ($, e) => ({ text: e.answer }))
-  on('prompt.submit', ($, e) => ({ text: e.text }))
+  on('prompt.submit', ($, e) => {
+    bottom.prompts.push(e.text)
+    return { text: e.text }
+  })
+  on('ui.log', ($, e) => {
+    if (e.to === 'debug') bottom.debug.push(e.text)
+    return { value: undefined }
+  })
   const detectors = (): Record<string, unknown> => ({
     'done-gate.isFlagged': d.isFlagged,
     'assertion-guard.entries': d.guard,
@@ -37,19 +56,24 @@ function world(on: On, d: Detectors, store: Record<string, unknown> = {}): Botto
   on('state.get', ($, e, next) => {
     const name = `${e.plugin}.${e.key}`
     const now = detectors()
-    return name in now ? ({ value: { value: now[name], version: 1 } } as never) : next(e)
+    return name in now ? ({ value: { value: now[name], version: d.version ?? 1 } } as never) : next(e)
   })
-  on('fs.read', ($, e) => {
+  on('fs.read', async ($, e) => {
+    await bottom.beforeRead?.(String(e.path))
     const text = bottom.files[String(e.path)]
     if (text === undefined) throw new Error('ENOENT')
     return { value: text } as never
   })
-  on('tool.call', ($, e) => {
+  on('tool.call', async ($, e) => {
+    const isError = bottom.isError
+    const text = bottom.text ?? (isError ? 'Exit code 1\ncheck failed' : 'ok')
+    const result = bottom.result ?? text
+    await bottom.before?.(String(e.tool))
     const input = e as unknown as { file_path?: string; old_string?: string; new_string?: string }
     if (String(e.tool) === 'Edit' && input.file_path !== undefined) {
       bottom.files[input.file_path] = (bottom.files[input.file_path] ?? '').replace(input.old_string ?? '', input.new_string ?? '')
     }
-    return { result: 'ok', text: 'ok', ...(bottom.isError ? { isError: true as const } : {}) }
+    return { result, text, ...(isError ? { isError: true as const } : {}) }
   })
   return bottom
 }
@@ -66,6 +90,52 @@ const report = async ($: Engine) =>
   (await $.command.run({ command: 'hit-rate', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })).text
 
 const R1 = { rule: 'R1', quote: 'All done.', why: 'claims done without a check' }
+
+// The actual store boundary: inject a following writer or one transient I/O failure.
+function persistence(on: On, entries: Record<string, unknown> = {}) {
+  const versions = new Map(Object.keys(entries).map(key => [key, 1]))
+  const faults: { afterWrite?: (value: unknown) => unknown; beforeWrite?: (value: unknown) => unknown; failNextWrite: boolean; loseWriteResponse: boolean; conflicts: number } = {
+    failNextWrite: false, loseWriteResponse: false, conflicts: 0,
+  }
+  on('store.get', ($, e) => {
+    return { value: entries[e.key], ...(e.isVersioned ? { version: versions.get(e.key) ?? 0 } : {}) }
+  })
+  on('store.set', ($, e) => {
+    if (faults.beforeWrite !== undefined) {
+      const write = faults.beforeWrite
+      delete faults.beforeWrite
+      entries[e.key] = write(entries[e.key])
+      versions.set(e.key, (versions.get(e.key) ?? 0) + 1)
+    }
+    if (faults.conflicts > 0) {
+      faults.conflicts -= 1
+      versions.set(e.key, (versions.get(e.key) ?? 0) + 1)
+    }
+    const current = versions.get(e.key) ?? 0
+    if (e.ifVersion !== undefined && e.ifVersion !== current) {
+      return { value: { isSet: false, version: current } }
+    }
+    if (faults.failNextWrite) {
+      faults.failNextWrite = false
+      return { deny: 'store write temporarily unavailable' }
+    }
+    entries[e.key] = e.value
+    const version = current + 1
+    versions.set(e.key, version)
+    if (e.key === 'table' && faults.afterWrite !== undefined) {
+      const write = faults.afterWrite
+      delete faults.afterWrite
+      entries[e.key] = write(e.value)
+      versions.set(e.key, version + 1)
+    }
+    if (faults.loseWriteResponse) {
+      faults.loseWriteResponse = false
+      return { deny: 'store response lost after commit' }
+    }
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version } }
+  })
+  return faults
+}
 
 describe('verdicts', () => {
   test('self-audit: a rule gone on the next audited reply held, one flagged again did not', () => {
@@ -225,6 +295,73 @@ describe('hit-rate', () => {
     expect(await report($)).toContain('done-gate:unverified  TP 1 / FP 0 / unknown 0')
   })
 
+  test('done-gate: incomplete checks leave the finding undecided until a completed check', ON, async ($, on) => {
+    const d: Detectors = { isFlagged: true }
+    const bottom = world(on, d)
+    await $.session.start(START)
+    await type($)
+    for (const result of [
+      { stdout: '', stderr: '', interrupted: true },
+      { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'running' },
+      { stdout: '', stderr: '', interrupted: false, timedOutAfterMs: 120_000 },
+    ]) {
+      bottom.result = result
+      await bash($, 'bun test')
+      expect(await report($)).toContain('まだ判定はありません')
+    }
+    bottom.result = undefined
+    await $.tool.call({ tool: 'Bash', command: 'bun test', run_in_background: true })
+    expect(await report($)).toContain('まだ判定はありません')
+    bottom.isError = true
+    for (const text of ['[Request interrupted by user for tool use]', 'Exit code 126\npermission denied', 'Exit code 127\ncommand not found']) {
+      bottom.text = text
+      await bash($, 'bun test')
+      expect(await report($)).toContain('まだ判定はありません')
+    }
+    bottom.text = undefined
+    await bash($, 'bun test')
+    expect(await report($)).toContain('done-gate:unverified  TP 1 / FP 0 / unknown 0')
+  })
+
+  test('done-gate: a failed prefix or suffix does not prove a check failed', ON, async ($, on) => {
+    const bottom = world(on, { isFlagged: true })
+    await $.session.start(START)
+    await type($)
+    bottom.isError = true
+    bottom.text = 'Exit code 1\n'
+    for (const command of ['false && tsc', 'tsc && false', "bash -c 'false && tsc'", "bash -c 'tsc && false'"]) {
+      await bash($, command)
+      expect(await report($), command).toContain('まだ判定はありません')
+    }
+    await bash($, 'tsc')
+    expect(await report($)).toContain('done-gate:unverified  TP 1 / FP 0 / unknown 0')
+  })
+
+  test('done-gate: a check overlapping a later edit cannot score that edit', ON, async ($, on) => {
+    const bottom = world(on, { isFlagged: true })
+    await $.session.start(START)
+    await type($)
+    let release: () => void = () => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    let announce: () => void = () => {}
+    const started = new Promise<void>(resolve => { announce = resolve })
+    bottom.before = async tool => {
+      if (tool === 'Bash') {
+        announce()
+        await held
+      }
+    }
+    const checking = bash($, 'bun test')
+    await started
+    await $.tool.call({ tool: 'Edit', file_path: '/p/source.ts', old_string: 'a', new_string: 'b' })
+    release()
+    await checking
+    expect(await report($)).toContain('まだ判定はありません')
+    bottom.before = undefined
+    await bash($, 'bun test')
+    expect(await report($)).toContain('done-gate:unverified  TP 0 / FP 1 / unknown 0')
+  })
+
   test('assertion-guard: a reverted weakening is tp, one reviewed and left standing a turn is fp', ON, async ($, on) => {
     const d: Detectors = {}
     const bottom = world(on, d)
@@ -356,5 +493,132 @@ describe('hit-rate', () => {
     await type($)
     await bash($, 'cargo test')
     expect(await report($)).toContain('done-gate:unverified  TP 0 / FP 2 / unknown 4  precision 0%  n=2  🔇 loopback 停止中')
+  })
+
+  test('a following writer that includes our verdict must not mute a rule by counting it twice', { options: { enabled: true, minN: 20, threshold: 0.5 } }, async ($, on) => {
+    const d: Detectors = { latest: { status: 'audited', turnId: 'a' }, violations: [R1] }
+    world(on, d, null)
+    const faults = persistence(on, { table: { 'self-audit:R1': { tp: 9, fp: 9, unknown: 0 } } })
+    faults.afterWrite = value => {
+      const book = bookFromStore(value)
+      return { ...book, table: addVerdicts(book.table, [{ rule: 'self-audit:R1', verdict: 'tp' }]) }
+    }
+    await $.session.start(START)
+    await type($)
+    d.latest = { status: 'audited', turnId: 'b' }
+    await type($)
+    const text = await report($)
+    expect(text).toContain('self-audit:R1  TP 10 / FP 10 / unknown 0')
+    expect(text).not.toContain('🔇')
+  })
+
+  for (const failure of ['failNextWrite', 'loseWriteResponse'] as const) {
+    test(`a ${failure} retains the consumed verdict for exactly one durable retry`, ON, async ($, on) => {
+      const d: Detectors = { latest: { status: 'audited', turnId: 'a' }, violations: [R1] }
+      const bottom = world(on, d, null)
+      const entries: Record<string, unknown> = {}
+      const faults = persistence(on, entries)
+      await $.session.start(START)
+      await type($)
+      faults[failure] = true
+      d.latest = { status: 'audited', turnId: 'b' }
+      d.violations = []
+      await type($)
+      const cause = failure === 'failNextWrite' ? 'store write temporarily unavailable' : 'store response lost after commit'
+      expect(bottom.debug.some(text => text.startsWith('hit-rate:') && text.includes(cause))).toBe(true)
+      expect(bottom.prompts).toHaveLength(2)
+      // The detector moves on while the fixed verdict waits for its acknowledgement.
+      d.latest = { status: 'audited', turnId: 'c' }
+      d.violations = [R1]
+      await type($)
+      await type($)
+      const text = await report($)
+      expect(text).toContain('self-audit:R1  TP 1 / FP 0 / unknown 0')
+      expect(text?.match(/- TP self-audit:R1:/g)).toHaveLength(1)
+      expect(bottom.prompts).toHaveLength(4)
+    })
+  }
+
+  test('a competing conditional write is retried without losing either verdict', ON, async ($, on) => {
+    const d: Detectors = { latest: { status: 'audited', turnId: 'a' }, violations: [R1] }
+    world(on, d, null)
+    const faults = persistence(on)
+    await $.session.start(START)
+    await type($)
+    faults.beforeWrite = value => {
+      const book = bookFromStore(value)
+      return { ...book, table: addVerdicts(book.table, [{ rule: 'self-audit:R1', verdict: 'fp' }]) }
+    }
+    d.latest = { status: 'audited', turnId: 'b' }
+    d.violations = []
+    await type($)
+    expect(await report($)).toContain('self-audit:R1  TP 1 / FP 1 / unknown 0')
+  })
+
+  test('persistent conditional conflicts retain the verdict for a later prompt', ON, async ($, on) => {
+    const d: Detectors = { latest: { status: 'audited', turnId: 'a' }, violations: [R1] }
+    world(on, d, null)
+    const faults = persistence(on)
+    await $.session.start(START)
+    await type($)
+    faults.conflicts = 8
+    d.latest = { status: 'audited', turnId: 'b' }
+    d.violations = []
+    await type($)
+    expect(await report($)).toContain('まだ判定はありません')
+    await type($)
+    expect(await report($)).toContain('self-audit:R1  TP 1 / FP 0 / unknown 0')
+  })
+
+  test('overlapping tools retain both observations once even when their first save fails', ON, async ($, on) => {
+    const d: Detectors = { isFlagged: true, latest: { status: 'audited', turnId: 'a' }, violations: [R1] }
+    world(on, d, null)
+    const faults = persistence(on)
+    await $.session.start(START)
+    await type($)
+    faults.failNextWrite = true
+    d.latest = { status: 'audited', turnId: 'b' }
+    d.violations = []
+    await Promise.all([bash($, 'bun test'), bash($, 'bun run typecheck')])
+    await type($)
+    const text = await report($)
+    expect(text).toContain('self-audit:R1  TP 1 / FP 0 / unknown 0')
+    expect(text).toContain('done-gate:unverified  TP 0 / FP 1 / unknown 0')
+    expect(text?.match(/- TP self-audit:R1:/g)).toHaveLength(1)
+    expect(text?.match(/- FP done-gate:unverified:/g)).toHaveLength(1)
+  })
+
+  test('a delayed older detector snapshot cannot rewind a newer audit and score its rule twice', ON, async ($, on) => {
+    const d: Detectors = { version: 1, latest: { status: 'audited', turnId: 'a' }, violations: [R1] }
+    const bottom = world(on, d)
+    bottom.files['/p/slow.test.ts'] = 'expect(x).toBeTruthy()'
+    await $.session.start(START)
+    await type($)
+    let started: () => void = () => undefined
+    let release: () => void = () => undefined
+    const reading = new Promise<void>(resolve => { started = resolve })
+    const allowed = new Promise<void>(resolve => { release = resolve })
+    bottom.beforeRead = async path => {
+      if (path !== '/p/slow.test.ts') return
+      started()
+      await allowed
+    }
+    d.version = 2
+    d.latest = { status: 'audited', turnId: 'b' }
+    d.guard = [{ id: 'slow', at: 1, path: '/p/slow.test.ts', findings: [{ kind: 'loosened', path: '/p/slow.test.ts', before: 'expect(x).toBe(1)', after: 'expect(x).toBeTruthy()' }], isReviewed: false }]
+    const delayed = type($, 'older observation')
+    await reading
+    try {
+      d.version = 3
+      d.latest = { status: 'audited', turnId: 'c' }
+      d.violations = []
+      d.guard = []
+      await type($, 'newer observation')
+    } finally {
+      release()
+    }
+    await delayed
+    await type($, 'still the newer reply')
+    expect(await report($)).toContain('self-audit:R1  TP 1 / FP 0 / unknown 0')
   })
 })

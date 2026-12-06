@@ -2,7 +2,8 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { collect, contextOf, fresh, gate, MAX_FIELD, settle } from '../hooks/findings'
+import { bookFromStore } from '../hooks/batches'
+import { addOutcome, collect, contextOf, fresh, fromStore, gate, MAX_FIELD, settle } from '../hooks/findings'
 
 type Detectors = {
   latest?: { status: string; turnId?: string }
@@ -12,18 +13,23 @@ type Detectors = {
   muted?: string[]
 }
 
-type Seen = { contexts: (readonly string[] | undefined)[]; toasts: string[]; drops: number }
+type Seen = { contexts: (readonly string[] | undefined)[]; toasts: string[]; debug: string[]; drops: number }
 
 // The world beneath the plugin: the detectors' state as `d` holds it now, and a bottom that
 // records what each prompt carried.
-function world(on: On, d: Detectors, entries: Record<string, unknown> | null = {}): Seen {
-  const seen: Seen = { contexts: [], toasts: [], drops: 0 }
+function world(on: On, d: Detectors, entries: Record<string, unknown> | null = {}, useStateSnapshots = false): Seen {
+  const seen: Seen = { contexts: [], toasts: [], debug: [], drops: 0 }
   if (entries !== null) mock.store(on, entries)
   mock.clock(on, { now: 1_000 })
+  on('session.id', () => ({ value: 'session-1' }))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('command.register', ($, e) => ({ value: { command: e.name } }))
   on('ui.toast', ($, e) => {
     seen.toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.log', ($, e) => {
+    if (e.to === 'debug') seen.debug.push(e.text)
     return { value: undefined }
   })
   const detectors = (): Record<string, unknown> => ({
@@ -33,10 +39,14 @@ function world(on: On, d: Detectors, entries: Record<string, unknown> | null = {
     'sandbox-lens.denials': d.denials,
     'hit-rate.muted': d.muted,
   })
-  on('state.get', ($, e, next) => {
+  on('state.get', async ($, e, next) => {
     const name = `${e.plugin}.${e.key}`
     const now = detectors()
-    return name in now ? ({ value: { value: now[name], version: 1 } } as never) : next(e)
+    if (!(name in now)) return next(e)
+    // The real host captures a scope snapshot on a state read. Let it do so before
+    // substituting the controlled detector value in the concurrency regression.
+    if (useStateSnapshots) await next(e)
+    return { value: { value: now[name], version: 1 } } as never
   })
   on('prompt.submit', ($, e) => {
     seen.contexts.push(e.context)
@@ -59,6 +69,51 @@ const report = async ($: Engine) =>
     .text
 
 const R1 = { rule: 'R1', quote: 'All done.', why: 'claims done without a check' }
+
+function persistence(on: On, entries: Record<string, unknown> = {}) {
+  const versions = new Map(Object.keys(entries).map(key => [key, 1]))
+  const faults: { afterWrite?: (value: unknown) => unknown; beforeWrite?: (value: unknown) => unknown; failNextWrite: boolean; loseWriteResponse: boolean; conflicts: number } = {
+    failNextWrite: false, loseWriteResponse: false, conflicts: 0,
+  }
+  on('store.get', ($, e) => {
+    return { value: entries[e.key], ...(e.isVersioned ? { version: versions.get(e.key) ?? 0 } : {}) }
+  })
+  on('store.set', ($, e) => {
+    if (faults.beforeWrite !== undefined) {
+      const write = faults.beforeWrite
+      delete faults.beforeWrite
+      entries[e.key] = write(entries[e.key])
+      versions.set(e.key, (versions.get(e.key) ?? 0) + 1)
+    }
+    if (faults.conflicts > 0) {
+      faults.conflicts -= 1
+      versions.set(e.key, (versions.get(e.key) ?? 0) + 1)
+    }
+    const current = versions.get(e.key) ?? 0
+    if (e.ifVersion !== undefined && e.ifVersion !== current) {
+      return { value: { isSet: false, version: current } }
+    }
+    if (faults.failNextWrite) {
+      faults.failNextWrite = false
+      return { deny: 'store write temporarily unavailable' }
+    }
+    entries[e.key] = e.value
+    const version = current + 1
+    versions.set(e.key, version)
+    if (e.key === 'outcomes' && faults.afterWrite !== undefined) {
+      const write = faults.afterWrite
+      delete faults.afterWrite
+      entries[e.key] = write(e.value)
+      versions.set(e.key, version + 1)
+    }
+    if (faults.loseWriteResponse) {
+      faults.loseWriteResponse = false
+      return { deny: 'store response lost after commit' }
+    }
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version } }
+  })
+  return faults
+}
 
 describe('findings', () => {
   test('collects audited violations, an unverified flag and denials; skips an unaudited reply', () => {
@@ -228,25 +283,76 @@ describe('loopback', () => {
     expect(await report($)).toContain('1/1')
   })
 
-  test("another session's total written over this one's is added to, not lost", { options: { enabled: true } }, async ($, on) => {
+  test("another session's total changing before our conditional write is added to, not lost", { options: { enabled: true } }, async ($, on) => {
     const d: Detectors = { latest: { status: 'audited', turnId: 't1' }, violations: [R1] }
     world(on, d, null)
-    // The store, with another session's total landing right after this session's first write.
-    const store = new Map<string, unknown>()
-    let isRaced = false
-    on('store.get', ($, e) => ({ value: store.get(e.key) }) as never)
-    on('store.set', ($, e) => {
-      store.set(e.key, e.value)
-      if (e.key === 'outcomes' && !isRaced) {
-        isRaced = true
-        store.set('outcomes', { fed: 5, repeated: 2, checks: 3 })
-      }
-      return { value: undefined } as never
-    })
+    const faults = persistence(on)
+    faults.beforeWrite = () => ({ fed: 5, repeated: 2, checks: 3 })
     await $.session.start(START)
     await type($)
     d.latest = { status: 'audited', turnId: 't2' }
     await type($, 'next')
     expect(await report($)).toContain('3/6')
+  })
+
+  test('a following writer that includes our outcome must not count it twice', { options: { enabled: true } }, async ($, on) => {
+    const d: Detectors = { latest: { status: 'audited', turnId: 't1' }, violations: [R1] }
+    world(on, d, null)
+    const faults = persistence(on)
+    faults.afterWrite = value => ({ ...bookFromStore(value), ...addOutcome(fromStore(value), { fed: 1, repeated: 0 }) })
+    await $.session.start(START)
+    await type($)
+    d.latest = { status: 'audited', turnId: 't2' }
+    await type($, 'next')
+    expect(await report($)).toContain('1/2（50%、2回の照合')
+  })
+
+  for (const failure of ['failNextWrite', 'loseWriteResponse'] as const) {
+    test(`a ${failure} retries the settled outcome exactly once`, { options: { enabled: true } }, async ($, on) => {
+      const d: Detectors = { latest: { status: 'audited', turnId: 't1' }, violations: [R1] }
+      const seen = world(on, d, null)
+      const faults = persistence(on)
+      await $.session.start(START)
+      await type($)
+      faults[failure] = true
+      d.latest = { status: 'audited', turnId: 't2' }
+      d.violations = []
+      await type($, 'next')
+      const cause = failure === 'failNextWrite' ? 'store write temporarily unavailable' : 'store response lost after commit'
+      expect(seen.debug.some(text => text.startsWith('loopback:') && text.includes(cause))).toBe(true)
+      expect(seen.contexts).toHaveLength(2)
+      d.latest = { status: 'audited', turnId: 't3' }
+      d.violations = [R1]
+      await type($, 'retry')
+      await type($, 'again')
+      expect(await report($)).toContain('0/1（0%、1回の照合')
+      expect(seen.contexts).toHaveLength(4)
+    })
+  }
+
+  test('persistent conditional conflicts leave the outcome waiting for another prompt', { options: { enabled: true } }, async ($, on) => {
+    const d: Detectors = { latest: { status: 'audited', turnId: 't1' }, violations: [R1] }
+    world(on, d, null)
+    const faults = persistence(on)
+    await $.session.start(START)
+    await type($)
+    faults.conflicts = 8
+    d.latest = { status: 'audited', turnId: 't2' }
+    d.violations = []
+    await type($, 'next')
+    expect(await report($)).toContain('まだ計測なし')
+    await type($, 'retry')
+    expect(await report($)).toContain('0/1（0%、1回の照合')
+  })
+
+  test('overlapping prompts settle one pending audit once', { options: { enabled: true } }, async ($, on) => {
+    const d: Detectors = { latest: { status: 'audited', turnId: 't1' }, violations: [R1] }
+    world(on, d, {}, true)
+    await $.session.start(START)
+    await type($)
+    d.latest = { status: 'audited', turnId: 't2' }
+    d.violations = []
+    await Promise.all([type($, 'next'), type($, 'next too')])
+    expect(await report($)).toContain('0/1（0%、1回の照合')
   })
 })

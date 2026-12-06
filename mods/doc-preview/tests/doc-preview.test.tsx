@@ -150,7 +150,7 @@ const BAND = {
   plugin: 'doc-preview',
   surface: 'terminal',
   component: 'AbovePrompt',
-  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 
 const edit = ($: Engine, path = DOC) => $.tool.call({ tool: 'Edit', file_path: path, old_string: 'old', new_string: 'new section' } as never)
