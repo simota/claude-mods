@@ -1117,7 +1117,7 @@
           "property": {
             "holds": false,
             "counterexample": "a-",
-            "why": "4x the input took 15.9x the time (2662 ms for 40000 characters)",
+            "why": "4x the input took 15.8x the time (3357 ms for 40000 characters)",
             "seed": 20261209
           }
         },
@@ -1127,7 +1127,7 @@
           "property": {
             "holds": false,
             "counterexample": "a-",
-            "why": "4x the input took 17.5x the time (928 ms for 40000 characters)",
+            "why": "4x the input took 16.0x the time (849 ms for 40000 characters)",
             "seed": 20261209
           }
         },
@@ -1482,7 +1482,7 @@
           "property": {
             "holds": false,
             "counterexample": "eyJ-",
-            "why": "4x the input took 16.0x the time (922 ms for 40000 characters)",
+            "why": "4x the input took 15.5x the time (1254 ms for 40000 characters)",
             "seed": 20261209
           }
         },
@@ -1492,7 +1492,7 @@
           "property": {
             "holds": false,
             "counterexample": "eyJ-",
-            "why": "4x the input took 15.9x the time (419 ms for 40000 characters)",
+            "why": "4x the input took 16.0x the time (424 ms for 40000 characters)",
             "seed": 20261209
           }
         },
@@ -1502,7 +1502,7 @@
           "property": {
             "holds": false,
             "counterexample": "eyJ-",
-            "why": "4x the input took 15.1x the time (107 ms for 40000 characters)",
+            "why": "4x the input took 15.0x the time (108 ms for 40000 characters)",
             "seed": 20261209
           }
         },
@@ -2208,11 +2208,11 @@
       "id": "M30",
       "fixedIn": "v6",
       "commit": "4ef2ec7",
-      "summary": "A credential inside a public JSON string (a message holding PASSWORD=…) leaked or swallowed the next field.",
+      "summary": "A quoted Authorization value (Bearer 'x') kept its value: the value pattern took the scheme and stopped at the quote, in a header or a JSON message.",
       "cells": [
         {
           "version": "v0",
-          "examplesPassed": "0/1",
+          "examplesPassed": "0/2",
           "property": {
             "holds": false,
             "counterexample": {
@@ -2225,7 +2225,7 @@
         },
         {
           "version": "v1",
-          "examplesPassed": "1/1",
+          "examplesPassed": "0/2",
           "property": {
             "holds": false,
             "counterexample": {
@@ -2238,7 +2238,7 @@
         },
         {
           "version": "v2",
-          "examplesPassed": "1/1",
+          "examplesPassed": "0/2",
           "property": {
             "holds": false,
             "counterexample": {
@@ -2251,7 +2251,7 @@
         },
         {
           "version": "v3",
-          "examplesPassed": "1/1",
+          "examplesPassed": "0/2",
           "property": {
             "holds": false,
             "counterexample": {
@@ -2264,7 +2264,7 @@
         },
         {
           "version": "v4",
-          "examplesPassed": "1/1",
+          "examplesPassed": "0/2",
           "property": {
             "holds": false,
             "counterexample": {
@@ -2277,7 +2277,7 @@
         },
         {
           "version": "v5",
-          "examplesPassed": "1/1",
+          "examplesPassed": "0/2",
           "property": {
             "holds": false,
             "counterexample": {
@@ -2290,14 +2290,14 @@
         },
         {
           "version": "v6",
-          "examplesPassed": "1/1",
+          "examplesPassed": "2/2",
           "property": {
             "holds": true
           }
         },
         {
           "version": "v7",
-          "examplesPassed": "1/1",
+          "examplesPassed": "2/2",
           "property": {
             "holds": true
           }

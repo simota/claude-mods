@@ -1,5 +1,6 @@
 import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 
 import { credentialCases, LEAKED } from './credential-cases'
 
@@ -44,7 +45,7 @@ function world(on: On, store: Record<string, unknown>) {
   })
 }
 
-async function pane($: Parameters<Parameters<typeof test>[1]>[0]) {
+async function pane($: Engine) {
   await $.command.run(RUN)
   return $.ui.mount({
     plugin: 'artifact-shelf',

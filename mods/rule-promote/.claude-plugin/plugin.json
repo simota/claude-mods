@@ -1,6 +1,6 @@
 {
   "name": "rule-promote",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Counts what self-audit, done-gate and assertion-guard flag across sessions and offers a rule flagged again and again as a standing rule; an approved rule goes into the system prompt from the next session; /rule-promote",
   "author": {
     "name": "simota"

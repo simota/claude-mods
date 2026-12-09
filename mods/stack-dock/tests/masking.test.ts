@@ -13,14 +13,15 @@ const ROOT = '/w/app'
 const UP = { command: 'stack-up', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } } as const
 
 type Chunk = { stream: 'stdout' | 'stderr'; text: string }
-type World = { clock: MockClock; toasts: string[]; contexts: (readonly string[] | undefined)[]; kept: unknown[]; progress: Chunk[]; error?: string }
+type World = { clock: MockClock; toasts: string[]; contexts: (readonly string[] | undefined)[]; kept: unknown[]; live: unknown[]; progress: Chunk[]; error?: string }
 
 function world(on: On): World {
-  const w: World = { clock: mock.clock(on, { now: 1_000 }), toasts: [], contexts: [], kept: [], progress: [] }
+  const w: World = { clock: mock.clock(on, { now: 1_000 }), toasts: [], contexts: [], kept: [], live: [], progress: [] }
   mock.env(on, { HOME: '/h' })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: ROOT }) as never)
   on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('tool.register', () => ({ value: { name: 'status' } }) as never)
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.toast', ($, e) => {
     w.toasts.push(e.text)
@@ -33,6 +34,7 @@ function world(on: On): World {
   })
   on('state.set', ($, e, next) => {
     if (e.plugin === 'stack-dock') w.kept.push(e.value)
+    if (e.plugin === 'stack-dock' && e.key === 'run') w.live.push(e.value)
     return next(e)
   })
   on('tool.call', () => ({ result: {}, text: 'ok' }))
@@ -96,6 +98,24 @@ describe('masking where stack-dock keeps startup output (property)', () => {
       const seen = `${JSON.stringify(w.kept)}\n${w.toasts.join('\n')}\n${JSON.stringify(w.contexts)}\n${await shown($)}`
       expect(seen).toContain('***')
       expect(seen.match(LEAKED)?.[0]).toBeUndefined()
+    })
+  }
+
+  // Property (5d5a52a): the live line under the band, the last line `up` printed, is masked. Short
+  // lines, whole chunks and no exception, so neither truncation nor the failure path (4ef2ec7) is in play.
+  for (const seed of [1, 2, 3]) {
+    test(`no credential in a live progress line reaches the running state (seed ${seed})`, async ($, on) => {
+      const w = world(on)
+      await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+      for (const [i, line] of credentialCases(seed, 12).entries()) {
+        w.progress = [{ stream: i % 2 === 0 ? 'stderr' : 'stdout', text: `${line}\n` }]
+        w.error = undefined
+        await $.command.run(UP as never)
+        await w.clock.settle()
+      }
+      const live = JSON.stringify(w.live)
+      expect(live).toContain('***')
+      expect(live.match(LEAKED)?.[0]).toBeUndefined()
     })
   }
 })
