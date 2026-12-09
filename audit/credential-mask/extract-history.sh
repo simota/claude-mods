@@ -26,3 +26,21 @@ emit v3 7e20bbe mods/zukan/hooks/mask.ts
 emit v4 908e3b2 mods/zukan/hooks/mask.ts
 emit v5 3bdad73 mods/zukan/hooks/mask.ts
 emit v6 4ef2ec7 mods/zukan/hooks/mask.ts
+
+# journey-trace keeps its own masker (form fills, typed text, URLs): every version it shipped.
+jout=tests/fixtures/journey-history
+mkdir -p "$jout"
+: > "$jout/MANIFEST"
+jemit() { # version commit
+  git show "$2:mods/journey-trace/hooks/journey.ts" > "$jout/$1.ts"
+  printf '%s %s %s %s\n' "$1" "$2" mods/journey-trace/hooks/journey.ts "$(sha256sum "$jout/$1.ts" | cut -c1-64)" >> "$jout/MANIFEST"
+}
+jemit j0 f6a4bca
+jemit j1 446b17f
+jemit j2 be8c953
+
+# browser-cam's pane before it masked (ae5ef65 masked typed text and URLs).
+bout=tests/fixtures/browser-cam-history
+mkdir -p "$bout"
+git show ae5ef65^:mods/browser-cam/hooks/cam.ts > "$bout/c0.ts"
+printf 'c0 %s mods/browser-cam/hooks/cam.ts %s\n' "$(git rev-parse --short ae5ef65^)" "$(sha256sum "$bout/c0.ts" | cut -c1-64)" > "$bout/MANIFEST"
