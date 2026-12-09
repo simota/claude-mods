@@ -1,0 +1,153 @@
+diff --git a/mods/artifact-shelf/hooks/mask.ts b/mods/artifact-shelf/hooks/mask.ts
+index 3e624f3..8f77b35 100644
+--- a/mods/artifact-shelf/hooks/mask.ts
++++ b/mods/artifact-shelf/hooks/mask.ts
+@@ -156,6 +156,7 @@ const SECRETS: Mask[] = [
+   [/\b(sk-(?:ant-)?)[\w-]{16,}/g, '$1***'],
+   [/\b(gh[pousr]_)[A-Za-z0-9]{10,}/g, '$1***'],
+   [/\b(github_pat_)\w{10,}/g, '$1***'],
++  [/\b(hf_)[A-Za-z0-9]{34,}/g, '$1***'],
+   [/\b(xox[abprs]-)[\w-]{8,}/g, '$1***'],
+   [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***'],
+   [/\b(glpat-)[\w-]{20,}/g, '$1***'],
+diff --git a/mods/browser-cam/hooks/mask.ts b/mods/browser-cam/hooks/mask.ts
+index 3e624f3..8f77b35 100644
+--- a/mods/browser-cam/hooks/mask.ts
++++ b/mods/browser-cam/hooks/mask.ts
+@@ -156,6 +156,7 @@ const SECRETS: Mask[] = [
+   [/\b(sk-(?:ant-)?)[\w-]{16,}/g, '$1***'],
+   [/\b(gh[pousr]_)[A-Za-z0-9]{10,}/g, '$1***'],
+   [/\b(github_pat_)\w{10,}/g, '$1***'],
++  [/\b(hf_)[A-Za-z0-9]{34,}/g, '$1***'],
+   [/\b(xox[abprs]-)[\w-]{8,}/g, '$1***'],
+   [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***'],
+   [/\b(glpat-)[\w-]{20,}/g, '$1***'],
+diff --git a/mods/handoff/hooks/mask.ts b/mods/handoff/hooks/mask.ts
+index 3e624f3..8f77b35 100644
+--- a/mods/handoff/hooks/mask.ts
++++ b/mods/handoff/hooks/mask.ts
+@@ -156,6 +156,7 @@ const SECRETS: Mask[] = [
+   [/\b(sk-(?:ant-)?)[\w-]{16,}/g, '$1***'],
+   [/\b(gh[pousr]_)[A-Za-z0-9]{10,}/g, '$1***'],
+   [/\b(github_pat_)\w{10,}/g, '$1***'],
++  [/\b(hf_)[A-Za-z0-9]{34,}/g, '$1***'],
+   [/\b(xox[abprs]-)[\w-]{8,}/g, '$1***'],
+   [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***'],
+   [/\b(glpat-)[\w-]{20,}/g, '$1***'],
+diff --git a/mods/journey-trace/hooks/journey.ts b/mods/journey-trace/hooks/journey.ts
+index 7f936b4..e3e6523 100644
+--- a/mods/journey-trace/hooks/journey.ts
++++ b/mods/journey-trace/hooks/journey.ts
+@@ -36,8 +36,9 @@ const SECRET_FIELD = new RegExp(
+ )
+ // Text shaped like a credential wherever it is typed.
+ const SHAPES = String.raw`(?:sk-(?:ant-)?[\w-]{16,}|gh[pousr]_[A-Za-z0-9]{10,}|github_pat_\w{10,}|xox[abprs]-[\w-]{8,}|AKIA[0-9A-Z]{16}|glpat-[\w-]{20,}|npm_[A-Za-z0-9]{36}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|AIza[\w-]{35}|eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]*)`
+-const SECRET_SHAPE = new RegExp(String.raw`(?<![\w-])${SHAPES}`)
+-const SECRET_SHAPES = new RegExp(String.raw`(?<![\w-])${SHAPES}`, 'g')
++const HF_SHAPE = String.raw`(?<!\w)hf_[A-Za-z0-9]{34,}`
++const SECRET_SHAPE = new RegExp(String.raw`(?:(?<![\w-])${SHAPES}|${HF_SHAPE})`)
++const SECRET_SHAPES = new RegExp(String.raw`(?:(?<![\w-])${SHAPES}|${HF_SHAPE})`, 'g')
+ // Query and fragment parameters that carry a secret. `code` only on a page that receives one
+ // (an OAuth callback); `state` and `key` are ordinary words there.
+ const SECRET_PARAM = /^(?:.*(?:token|secret|password|passwd|signature|api[_-]?key|otp|jwt)|.*session(?:[_-]?id)?|jsessionid|sid|pwd|pass|auth|authorization|sig|auth[_-]?code|code[_-]?verifier)$/i
+diff --git a/mods/journey-trace/tests/journey-trace.test.ts b/mods/journey-trace/tests/journey-trace.test.ts
+index db30a50..7af4e29 100644
+--- a/mods/journey-trace/tests/journey-trace.test.ts
++++ b/mods/journey-trace/tests/journey-trace.test.ts
+@@ -77,6 +77,7 @@ describe('journey', () => {
+     expect(maskedUrl('https://x.com/#access_token=SECRET1&token_type=bearer')).not.toContain('SECRET1')
+     expect(maskedUrl('https://x.com/app#/route?token=SECRET2')).not.toContain('SECRET2')
+     expect(maskedUrl('https://x.com/reset/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.sig')).not.toContain('eyJhbGciOiJIUzI1NiJ9')
++    expect(maskedUrl('https://hf_REDACTED@huggingface.co/o/r')).not.toContain('hf_aB3')
+     expect(maskedUrl('https://ghp_REDACTED@github.com/o/r')).not.toContain('ghp_REDACTED')
+     expect(maskedUrl('https://x.com/a?sessionId=S1&jsessionid=S2&sid=S3&jwt=S4&pwd=S5')).not.toMatch(/S[1-5]/)
+     expect(maskedUrl('https://x.com/oauth/callback?code=OAUTHCODE&state=st')).not.toContain('OAUTHCODE')
+diff --git a/mods/rule-promote/hooks/mask.ts b/mods/rule-promote/hooks/mask.ts
+index 3e624f3..8f77b35 100644
+--- a/mods/rule-promote/hooks/mask.ts
++++ b/mods/rule-promote/hooks/mask.ts
+@@ -156,6 +156,7 @@ const SECRETS: Mask[] = [
+   [/\b(sk-(?:ant-)?)[\w-]{16,}/g, '$1***'],
+   [/\b(gh[pousr]_)[A-Za-z0-9]{10,}/g, '$1***'],
+   [/\b(github_pat_)\w{10,}/g, '$1***'],
++  [/\b(hf_)[A-Za-z0-9]{34,}/g, '$1***'],
+   [/\b(xox[abprs]-)[\w-]{8,}/g, '$1***'],
+   [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***'],
+   [/\b(glpat-)[\w-]{20,}/g, '$1***'],
+diff --git a/mods/sandbox-lens/hooks/parse.ts b/mods/sandbox-lens/hooks/parse.ts
+index 155dc65..39c7ba6 100644
+--- a/mods/sandbox-lens/hooks/parse.ts
++++ b/mods/sandbox-lens/hooks/parse.ts
+@@ -282,6 +282,7 @@ const SECRETS: Mask[] = [
+   [/\b(sk-(?:ant-)?)[\w-]{16,}/g, '$1***'],
+   [/\b(gh[pousr]_)[A-Za-z0-9]{10,}/g, '$1***'],
+   [/\b(github_pat_)\w{10,}/g, '$1***'],
++  [/\b(hf_)[A-Za-z0-9]{34,}/g, '$1***'],
+   [/\b(xox[abprs]-)[\w-]{8,}/g, '$1***'],
+   [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***'],
+   [/\b(glpat-)[\w-]{20,}/g, '$1***'],
+diff --git a/mods/sandbox-lens/tests/sandbox-lens.test.ts b/mods/sandbox-lens/tests/sandbox-lens.test.ts
+index b3fe738..918af3f 100644
+--- a/mods/sandbox-lens/tests/sandbox-lens.test.ts
++++ b/mods/sandbox-lens/tests/sandbox-lens.test.ts
+@@ -231,6 +231,11 @@ describe('exampleOf', () => {
+     expect(exampleOf('PGPASSWORD=hunter2 psql -h db')).toBe('PGPASSWORD=*** psql -h db')
+     expect(exampleOf('npm publish --accessToken=abc123')).toBe('npm publish --accessToken=***')
+     expect(exampleOf('curl -u x glpat-REDACTED')).toBe('curl -u x glpat-***')
++    expect(exampleOf('curl -u x hf_REDACTED')).toBe('curl -u x hf_***')
++    expect(exampleOf('echo x-hf_REDACTED')).toBe('echo x-hf_***')
++    expect(exampleOf('echo hf_REDACTED')).toBe('echo hf_REDACTED')
++    expect(exampleOf('echo ahf_aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3ab')).toBe('echo ahf_aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3ab')
++    expect(exampleOf('echo _hf_aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3ab')).toBe('echo _hf_aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3ab')
+     expect(exampleOf(`curl -H "Content-Type: application/json" https://x.io`)).toBe(`curl -H "Content-Type: application/json" https://x.io`)
+   })
+ 
+diff --git a/mods/side-effect-ledger/hooks/mask.ts b/mods/side-effect-ledger/hooks/mask.ts
+index 3e624f3..8f77b35 100644
+--- a/mods/side-effect-ledger/hooks/mask.ts
++++ b/mods/side-effect-ledger/hooks/mask.ts
+@@ -156,6 +156,7 @@ const SECRETS: Mask[] = [
+   [/\b(sk-(?:ant-)?)[\w-]{16,}/g, '$1***'],
+   [/\b(gh[pousr]_)[A-Za-z0-9]{10,}/g, '$1***'],
+   [/\b(github_pat_)\w{10,}/g, '$1***'],
++  [/\b(hf_)[A-Za-z0-9]{34,}/g, '$1***'],
+   [/\b(xox[abprs]-)[\w-]{8,}/g, '$1***'],
+   [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***'],
+   [/\b(glpat-)[\w-]{20,}/g, '$1***'],
+diff --git a/mods/stack-dock/hooks/mask.ts b/mods/stack-dock/hooks/mask.ts
+index 3e624f3..8f77b35 100644
+--- a/mods/stack-dock/hooks/mask.ts
++++ b/mods/stack-dock/hooks/mask.ts
+@@ -156,6 +156,7 @@ const SECRETS: Mask[] = [
+   [/\b(sk-(?:ant-)?)[\w-]{16,}/g, '$1***'],
+   [/\b(gh[pousr]_)[A-Za-z0-9]{10,}/g, '$1***'],
+   [/\b(github_pat_)\w{10,}/g, '$1***'],
++  [/\b(hf_)[A-Za-z0-9]{34,}/g, '$1***'],
+   [/\b(xox[abprs]-)[\w-]{8,}/g, '$1***'],
+   [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***'],
+   [/\b(glpat-)[\w-]{20,}/g, '$1***'],
+diff --git a/mods/zukan/hooks/mask.ts b/mods/zukan/hooks/mask.ts
+index 3e624f3..8f77b35 100644
+--- a/mods/zukan/hooks/mask.ts
++++ b/mods/zukan/hooks/mask.ts
+@@ -156,6 +156,7 @@ const SECRETS: Mask[] = [
+   [/\b(sk-(?:ant-)?)[\w-]{16,}/g, '$1***'],
+   [/\b(gh[pousr]_)[A-Za-z0-9]{10,}/g, '$1***'],
+   [/\b(github_pat_)\w{10,}/g, '$1***'],
++  [/\b(hf_)[A-Za-z0-9]{34,}/g, '$1***'],
+   [/\b(xox[abprs]-)[\w-]{8,}/g, '$1***'],
+   [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***'],
+   [/\b(glpat-)[\w-]{20,}/g, '$1***'],
+diff --git a/mods/zukan/tests/zukan.test.ts b/mods/zukan/tests/zukan.test.ts
+index 770b69b..284aa4a 100644
+--- a/mods/zukan/tests/zukan.test.ts
++++ b/mods/zukan/tests/zukan.test.ts
+@@ -22,6 +22,8 @@ describe('maskedOf', () => {
+       [`stripe login sk_live_REDACTED`, `stripe login sk_live_***`],
+       [`echo npm_REDACTED`, `echo npm_***`],
+       [`echo glpat-REDACTED`, `echo glpat-***`],
++      [`echo hf_REDACTED`, `echo hf_***`],
++      [`echo hf_REDACTED 9hf_aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3ab`, `echo hf_REDACTED 9hf_aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3ab`],
+       [`key=1 AIzaREDACTED`, `key=*** AIza***`],
+       [`curl -d eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl`, `curl -d eyJ***`],
+       [`error: {"api_key": "abcd1234efgh", "id": "x"}`, `error: {"api_key": "***", "id": "x"}`],

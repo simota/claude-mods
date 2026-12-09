@@ -520,39 +520,7 @@ Existing records are read automatically. rule-promote and loopback add receipt m
 
 ## Develop
 
-Use Node.js 22 or newer, Git, Bash and the Bun version in `.bun-version`, all on `PATH`. The lockfile pins Claude Code, TypeScript and the Bun types used for validation. CI checks Linux; the portable tests use a real filesystem and Unix executable modes.
-
-```sh
-bun install --frozen-lockfile
-bun run check
-```
-
-`check` runs marketplace validation, copy consistency, strict tooling/site typechecks, portable tests against real Git and Bash, the site build, and strict native validation and native tests for every mod. Native suites run sequentially so their performance gates do not compete with one another. A failed check makes the command fail; an empty native test run is also a failure. Pull requests and pushes to `main` run the same command in `.github/workflows/check.yml`.
-
-For a focused change:
-
-```sh
-bun run validate done-gate hit-rate kachi
-bun run test:mods done-gate hit-rate kachi
-bun run test:portable
-bun run typecheck
-bun run build:site
-bun run check:copies
-```
-
-Each native run uses the installed, pinned `node_modules/.bin/claude`, its own writable temporary directory and an empty Claude configuration directory. The runner uses Claude Code's documented settings to disable nonessential traffic and automatic marketplace installation. It does not depend on your personal configuration directory or installed plugins. Results and complete diagnostics are written to `.cache/check-*/summary.json` and the adjacent per-check logs; CI uploads these reports even on failure.
-
-The native validator in Claude Code 2.1.337 skips TypeScript checking for mods with `dependencies`. `scripts/check.ts` therefore validates the real manifest first, then validates a temporary copy with the actual dependency declarations included in its type entrypoint and the runtime dependency field omitted. The distributed manifest and source remain unchanged. This still uses the official Engine and test types; there is no replacement SDK. Missing dependencies, dependency cycles or conflicting exported type names stop the check. When updating the CLI, recheck this behavior before removing the extra validation.
-
-Native tests exercise the registered hooks and terminal/desktop UI through `claude-code/testing`. The portable `tests/` complement them at shell, Git and persistence boundaries. They do not establish that a logged-in external reviewer, GitHub, Docker, runthrough or devrouter works on your machine. To check a mod interactively with your real settings:
-
-```sh
-./node_modules/.bin/claude --plugin-dir mods/<mod>
-```
-
-Each mod must install independently, so runtime helpers live inside its distributable directory. Intentional copies are checked by `scripts/check-copies.sh`: `shell.ts` in zukan, hit-rate and kachi comes from done-gate; `execution.ts` in hit-rate and kachi also comes from done-gate; `mask.ts` in side-effect-ledger, artifact-shelf, browser-cam, stack-dock, rule-promote and handoff comes from zukan; ci-rehearsal's `fingerprint.ts` comes from review-mods; `store.ts` in hit-rate and loopback comes from rule-promote. Change the owner, update every listed copy, then run the consumers' tests. Root tooling is not a runtime dependency of any mod.
-
-The current reliability goal, before/after evidence, design decisions and remaining limits are recorded in [`.genius/decisions/reliable-verification.md`](.genius/decisions/reliable-verification.md). The existing hit-rate and loopback field-evaluation goals remain separate from automated regression checks.
+Run `bun install --frozen-lockfile`, then `bun run check`. The development commands are the scripts in `package.json`; CI runs the same check.
 
 ## License
 
