@@ -23,7 +23,7 @@
     {
       "name": "todo-agent",
       "source": "./mods/todo-agent",
-      "description": "Collects #TODO(agent) follow-ups from Claude's replies into a per-project list with a /todos pane."
+      "description": "Collects #TODO(agent) follow-ups from Claude's replies into a per-project list with a /todos pane; one press puts an item (or all) into the prompt for Claude, and 完了 can be undone."
     },
     {
       "name": "tool-row",

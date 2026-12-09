@@ -17,7 +17,7 @@ Personal Claude Code mods (function-hook plugins), published as one marketplace.
 | `agent-pane` | Live pane of the session's subagents: running ones with elapsed time, finished ones with result and duration |
 | `done-gate` | Flags unverified edits, stops repeated failing commands, and blocks git --no-verify |
 | `sandbox-lens` | Tallies sandbox denials seen in Bash output and reports them with /sandbox-report |
-| `todo-agent` | Collects #TODO(agent) follow-ups from Claude's replies into a per-project list with a /todos pane. |
+| `todo-agent` | Collects #TODO(agent) follow-ups from Claude's replies into a per-project list with a /todos pane; one press puts an item, or all of them, into the prompt for Claude, and a 完了 pressed by mistake can be undone |
 | `tool-row` | Redraws finished tool-call rows in the terminal as one compact line with a Nerd Font icon, Gruvbox colors and a short stat |
 | `image-preview` | Thumbnails of the images a session writes, reads or generates: under the tool's row in the terminal, and in an /images pane |
 | `self-audit` | After each turn, a cached fork of the conversation audits Claude's own reply against the CLAUDE.md reporting rules and flags violations above the prompt |
@@ -101,7 +101,10 @@ A check must finish in the foreground. Being launched in the background, interru
 ### todo-agent
 
 - Lines starting with `#TODO(agent): <action>` (after an optional quote or list bullet) in Claude's main-loop replies are collected per project (repo root or cwd). A mention inside a sentence, a table or inline code is not a TODO; subagent replies are ignored.
-- `/todos` opens the pane of this project's open items, each with a 完了 button.
+- `/todos` opens the pane of this project's open items, newest first, each with two buttons:
+  - **Claude に頼む** puts an ask for that item into the prompt at the cursor, for you to edit and send. The ask has Claude check the current state first and say when the item is already done or no longer needed. With two or more items open, **すべて頼む（N）** puts them all in one ask (the first 20 listed, the rest counted). Asking does not mark anything done. When the prompt cannot take it (a dialog holds it), a toast says so and nothing changes.
+  - **完了** marks the item done. It moves to **最近完了** under the list (this project's last five done in the pane), where **戻す** puts it back among the open items, in this or a later session. When the same text is open again (it came back in a later reply), 戻す leaves it done and says so instead of listing it twice. Items done before 0.2.0 carry no done time and are not listed there.
+- Each change is a conditional write on the version of the list it read: when another session wrote in between, the change is made again on what that session stored, so neither side's items or presses are lost. A save that still fails is said in a toast, and the pane keeps showing the item as it was; press again. An older todo-agent writing the same list from another session does not take part in this check.
 - `/todos all` lists every project's open items as text, marked as stored data.
 - The status line shows `TODO(agent): N` while the project has open items.
 

@@ -261,8 +261,8 @@ export const MODS: readonly ModEntry[] = [
   {
     name: 'todo-agent',
     category: 'loop',
-    tagline: 'Claudeの返答行頭にある `#TODO(agent):` をプロジェクト別に収集しペインで完了管理',
-    detail: '文中の言及やサブエージェント出力は誤検出せず、未完了件数をステータスラインに常時表示します。',
+    tagline: 'Claudeの返答行頭にある `#TODO(agent):` をプロジェクト別に収集し、ペインから1押しでClaudeに依頼',
+    detail: '「Claude に頼む」で依頼文をプロンプトへ。誤って押した「完了」は「戻す」で復帰。文中の言及やサブエージェント出力は誤検出せず、未完了件数をステータスラインに常時表示します。',
     surface: 'ステータス行 + ペイン `/todos`',
     command: '/todos',
     defaultState: '常時自動',

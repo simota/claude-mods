@@ -1,7 +1,7 @@
 {
   "name": "todo-agent",
-  "version": "0.1.3",
-  "description": "Collects #TODO(agent) follow-ups from Claude's replies into a per-project list with a /todos pane.",
+  "version": "0.2.0",
+  "description": "Collects #TODO(agent) follow-ups from Claude's replies into a per-project list with a /todos pane; one press puts an item (or all) into the prompt for Claude, and 完了 can be undone.",
   "author": { "name": "simota" },
   "types": "./types/index.d.ts"
 }

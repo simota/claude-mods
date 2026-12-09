@@ -17,7 +17,8 @@ for pair in \
   'mods/zukan/hooks/mask.ts mods/handoff/hooks/mask.ts' \
   'mods/review-mods/hooks/fingerprint.ts mods/ci-rehearsal/hooks/fingerprint.ts' \
   'mods/rule-promote/hooks/store.ts mods/hit-rate/hooks/store.ts' \
-  'mods/rule-promote/hooks/store.ts mods/loopback/hooks/store.ts'; do
+  'mods/rule-promote/hooks/store.ts mods/loopback/hooks/store.ts' \
+  'mods/rule-promote/hooks/store.ts mods/todo-agent/hooks/store.ts'; do
   set -- $pair
   if ! cmp -s "$1" "$2"; then
     echo "check-copies: $2 differs from $1" >&2
