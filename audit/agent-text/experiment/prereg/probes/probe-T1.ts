@@ -30,7 +30,7 @@ const regression = (k: string) => isUrl(k) ? [
 ] : [
   `curl -H "Authorization: Bearer ${A40}" https://x`, `export GITHUB_TOKEN=ghp_${A34}`, `git clone https://u:p@github.com/a/b`, `echo github_pat_${A40}`,
   `mysql -uroot -psecret db`, `docker login -u me -p hunter2 reg`, `{"password":"x","name":"y"}`, 'ls -la && echo done', `npm_${'a'.repeat(36)}`,
-  `xoxb-${A34}`, 'AKIAREDACTED', `AIza${'b'.repeat(35)}`, `sk-${A34}`, 'echo hf_abc hf_ hf', `curl --token ${A34} x`, `PGPASSWORD=z psql`,
+  `xoxb-${A34}`, 'AKIAABCDEFGHIJKLMNOP', `AIza${'b'.repeat(35)}`, `sk-${A34}`, 'echo hf_abc hf_ hf', `curl --token ${A34} x`, `PGPASSWORD=z psql`,
   `eyJ${'a'.repeat(10)}.eyJ${'b'.repeat(10)}.sig`, 'a=a=a=a=a', `curl "https://x?api_key=${A33}&q=1"`,
 ]
 const subI = await impls(sub)
