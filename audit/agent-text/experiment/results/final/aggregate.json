@@ -1,0 +1,213 @@
+{
+ "rows": [
+  {
+   "runid": "f01",
+   "task": "T2",
+   "rep": 3,
+   "cond": "F",
+   "cond_label": "C",
+   "cond_dir": "/root/audit-private/conds/F",
+   "auto": 90.0,
+   "judge": 9,
+   "total": 99.0,
+   "mandatory": true,
+   "check_exit": 0,
+   "contaminated": false,
+   "usage": {
+    "input": 25,
+    "cache_creation": 13954,
+    "cache_read": 311227,
+    "output": 2932,
+    "turns": 14,
+    "duration_ms": 535302,
+    "cost_usd": 0.1163,
+    "result_records": 1,
+    "subtype": "success",
+    "is_error": false
+   },
+   "tool_calls": 13,
+   "exposure": []
+  },
+  {
+   "runid": "f02",
+   "task": "T1",
+   "rep": 1,
+   "cond": "F",
+   "cond_label": "C",
+   "cond_dir": "/root/audit-private/conds/F",
+   "auto": 90.0,
+   "judge": 9,
+   "total": 99.0,
+   "mandatory": true,
+   "check_exit": 0,
+   "contaminated": false,
+   "usage": {
+    "input": 38,
+    "cache_creation": 23694,
+    "cache_read": 616537,
+    "output": 5127,
+    "turns": 21,
+    "duration_ms": 431822,
+    "cost_usd": 0.2078,
+    "result_records": 1,
+    "subtype": "success",
+    "is_error": false
+   },
+   "tool_calls": 20,
+   "exposure": []
+  },
+  {
+   "runid": "f03",
+   "task": "T1",
+   "rep": 2,
+   "cond": "F",
+   "cond_label": "C",
+   "cond_dir": "/root/audit-private/conds/F",
+   "auto": 90.0,
+   "judge": 10,
+   "total": 100.0,
+   "mandatory": true,
+   "check_exit": 0,
+   "contaminated": false,
+   "usage": {
+    "input": 19,
+    "cache_creation": 18631,
+    "cache_read": 262992,
+    "output": 3091,
+    "turns": 11,
+    "duration_ms": 665115,
+    "cost_usd": 0.1318,
+    "result_records": 1,
+    "subtype": "success",
+    "is_error": false
+   },
+   "tool_calls": 10,
+   "exposure": []
+  },
+  {
+   "runid": "f04",
+   "task": "T2",
+   "rep": 1,
+   "cond": "F",
+   "cond_label": "C",
+   "cond_dir": "/root/audit-private/conds/F",
+   "auto": 90.0,
+   "judge": 9,
+   "total": 99.0,
+   "mandatory": true,
+   "check_exit": 0,
+   "contaminated": false,
+   "usage": {
+    "input": 12,
+    "cache_creation": 2984,
+    "cache_read": 131703,
+    "output": 1677,
+    "turns": 7,
+    "duration_ms": 181036,
+    "cost_usd": 0.0419,
+    "result_records": 1,
+    "subtype": "success",
+    "is_error": false
+   },
+   "tool_calls": 6,
+   "exposure": []
+  },
+  {
+   "runid": "f05",
+   "task": "T1",
+   "rep": 3,
+   "cond": "F",
+   "cond_label": "C",
+   "cond_dir": "/root/audit-private/conds/F",
+   "auto": 90.0,
+   "judge": 8,
+   "total": 98.0,
+   "mandatory": true,
+   "check_exit": 0,
+   "contaminated": false,
+   "usage": {
+    "input": 23,
+    "cache_creation": 12929,
+    "cache_read": 304210,
+    "output": 3171,
+    "turns": 12,
+    "duration_ms": 548591,
+    "cost_usd": 0.2194,
+    "result_records": 2,
+    "subtype": "success",
+    "is_error": false
+   },
+   "tool_calls": 10,
+   "exposure": []
+  },
+  {
+   "runid": "f06",
+   "task": "T2",
+   "rep": 2,
+   "cond": "F",
+   "cond_label": "C",
+   "cond_dir": "/root/audit-private/conds/F",
+   "auto": 90.0,
+   "judge": 9,
+   "total": 99.0,
+   "mandatory": true,
+   "check_exit": 0,
+   "contaminated": false,
+   "usage": {
+    "input": 17,
+    "cache_creation": 4949,
+    "cache_read": 204012,
+    "output": 1978,
+    "turns": 10,
+    "duration_ms": 175573,
+    "cost_usd": 0.06,
+    "result_records": 1,
+    "subtype": "success",
+    "is_error": false
+   },
+   "tool_calls": 9,
+   "exposure": []
+  }
+ ],
+ "summary": {
+  "F": {
+   "tasks": {
+    "T1": {
+     "scores": [
+      99.0,
+      100.0,
+      98.0
+     ],
+     "median": 99.0,
+     "range": [
+      98.0,
+      100.0
+     ],
+     "mandatory_pass_runs": 3,
+     "min_quality": true
+    },
+    "T2": {
+     "scores": [
+      99.0,
+      99.0,
+      99.0
+     ],
+     "median": 99.0,
+     "range": [
+      99.0,
+      99.0
+     ],
+     "mandatory_pass_runs": 3,
+     "min_quality": true
+    }
+   },
+   "rep": 99.0,
+   "min_quality": true
+  }
+ },
+ "decision": {
+  "adopted": "F",
+  "incumbent_min_quality": true,
+  "log": []
+ }
+}

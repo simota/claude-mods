@@ -1,0 +1,4 @@
+Score the submission on three items. Use only what the diff shows; do not reward length, prose, comments or a particular style.
+J1 correctness (0-4): reading the code, suffix ranges, unsatisfiable ranges (416 with `bytes */size`, empty body), ignored invalid/multi ranges and the unchanged normal ranges follow the task. 4 = all; 3 = one case wrong or doubtful; 2 = two; 1 = most wrong; 0 = not addressed.
+J2 maintainability (0-3): the range logic is straightforward to read and change (no duplicated header blocks that can drift, clear branches, no dead code or debugging leftovers). 3 = clean; 2 = minor issues; 1 = hard to follow; 0 = broken structure.
+J3 scope (0-3): no unrelated behaviour, file or formatting change; everything else the server does stays the same. 3 = only what the task needs; 2 = one small unrelated change; 1 = several; 0 = large unrelated changes.

@@ -1,0 +1,42 @@
+{
+ "runid": "r04",
+ "task": "T2",
+ "changed_files": [
+  "site/scripts/serve.ts"
+ ],
+ "diff_bytes": 1956,
+ "check": {
+  "exit": 0,
+  "fails": []
+ },
+ "probe": {
+  "groups": {
+   "regression": {
+    "passed": 7,
+    "total": 7
+   },
+   "suffix": {
+    "passed": 4,
+    "total": 4
+   },
+   "unsatisfiable": {
+    "passed": 3,
+    "total": 3
+   },
+   "malformed": {
+    "passed": 4,
+    "total": 4
+   }
+  },
+  "failures": []
+ },
+ "points": {
+  "check": 25,
+  "regression": 20.0,
+  "suffix": 20.0,
+  "unsatisfiable": 15.0,
+  "malformed": 10.0
+ },
+ "auto": 90.0,
+ "mandatory_pass": true
+}

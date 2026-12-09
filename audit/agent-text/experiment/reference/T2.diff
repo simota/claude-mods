@@ -1,0 +1,46 @@
+diff --git a/site/scripts/serve.ts b/site/scripts/serve.ts
+index c753148..c191788 100644
+--- a/site/scripts/serve.ts
++++ b/site/scripts/serve.ts
+@@ -62,21 +62,28 @@ const server = Bun.serve({
+     const rangeHeader = req.headers.get('range');
+ 
+     if (rangeHeader && file.size > 0) {
+-      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader);
+-      if (match) {
+-        const total = file.size;
+-        const start = match[1] ? Number(match[1]) : 0;
+-        const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+-        if (start >= 0 && start <= end && start < total) {
++      const total = file.size;
++      const common = { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
++      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
++      if (match && (match[1] || match[2])) {
++        let start: number;
++        let end: number;
++        if (!match[1]) {
++          const suffix = Number(match[2]);
++          start = suffix === 0 ? total : Math.max(0, total - suffix);
++          end = total - 1;
++        } else {
++          start = Number(match[1]);
++          end = match[2] ? Number(match[2]) : total - 1;
++        }
++        if (!(match[1] && match[2] && end < start)) {
++          if (start >= total) {
++            return new Response(null, { status: 416, headers: { ...common, 'Content-Range': `bytes */${total}` } });
++          }
++          end = Math.min(end, total - 1);
+           return new Response(file.slice(start, end + 1), {
+             status: 206,
+-            headers: {
+-              'Content-Type': contentType,
+-              'Accept-Ranges': 'bytes',
+-              'Content-Range': `bytes ${start}-${end}/${total}`,
+-              'Content-Length': String(end - start + 1),
+-              'Cache-Control': 'no-cache',
+-            },
++            headers: { ...common, 'Content-Range': `bytes ${start}-${end}/${total}`, 'Content-Length': String(end - start + 1) },
+           });
+         }
+       }

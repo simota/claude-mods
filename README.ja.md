@@ -523,39 +523,7 @@ rule-promote・hit-rate・loopback は、観測内容をセッション状態に
 
 ## 開発
 
-Node.js 22 以上、Git、Bash、`.bun-version` に記載した Bun を `PATH` に置いて使います。検証に使う Claude Code・TypeScript・Bun の型は lockfile で固定しています。CI の対象は Linux です。境界のテストは、実際のファイルシステムと Unix の実行権限を使います。
-
-```sh
-bun install --frozen-lockfile
-bun run check
-```
-
-`check` は、マーケットプレイスの検証、写しの一致、開発スクリプトとサイトの厳密な型検査、実際の Git・Bash を使うテスト、サイトのビルド、全 mod の公式検証と公式テストを実行します。公式テストは順番に実行し、性能条件を互いの負荷で邪魔しないようにしています。検証が失敗すればコマンドも失敗します。公式テストが 0 件しか実行されなかった場合も失敗です。プルリクエストと `main` への push では、`.github/workflows/check.yml` が同じコマンドを実行します。
-
-変更箇所を絞って確認する場合:
-
-```sh
-bun run validate done-gate hit-rate kachi
-bun run test:mods done-gate hit-rate kachi
-bun run test:portable
-bun run typecheck
-bun run build:site
-bun run check:copies
-```
-
-公式検証には、インストールした固定バージョンの `node_modules/.bin/claude` と、その実行専用の書き込み可能な一時ディレクトリ・空の Claude 設定ディレクトリを使います。Claude Code が公開している設定で、任意の通信とマーケットプレイスの自動インストールを止めます。個人用の設定ディレクトリやインストール済みプラグインには依存しません。結果は `.cache/check-*/summary.json` に、診断の全文は隣の検証別ログに残ります。CI でも失敗時を含めて取得できます。
-
-Claude Code 2.1.337 の公式バリデーターは、`dependencies` がある mod の TypeScript 検査を省略します。そこで `scripts/check.ts` は実物の manifest を先に検証し、一時的な複製に依存先の実際の型宣言を取り込んで、実行順序用の `dependencies` フィールドだけを外した状態でも検証します。配布する manifest とソースは変更しません。Engine とテストの型は公式のものを使い、代用の SDK は置きません。依存先の欠落、循環、公開する型名の衝突は検証失敗になります。CLI を更新するときは、この挙動を再確認してから追加の検査を外してください。
-
-各 mod のテストは `claude-code/testing` で登録済みフックとターミナル・デスクトップの UI を検証します。ルートの `tests/` はシェル・Git・永続化の境界を補います。ログイン済みレビュアー、GitHub、Docker、runthrough、devrouter が実環境で使えることまでは保証しません。実際の設定で動作を確認する場合:
-
-```sh
-./node_modules/.bin/claude --plugin-dir mods/<mod>
-```
-
-mod は個別にインストールできる必要があるため、実行時の共通処理も各 mod の配布ディレクトリ内に置きます。意図的な写しは `scripts/check-copies.sh` で検査します。zukan・hit-rate・kachi の `shell.ts` は done-gate のもの、hit-rate・kachi の `execution.ts` も done-gate のものです。side-effect-ledger・artifact-shelf・browser-cam・stack-dock・rule-promote・handoff の `mask.ts` は zukan のもの、ci-rehearsal の `fingerprint.ts` は review-mods のもの、hit-rate・loopback の `store.ts` は rule-promote のものです。元を変更し、一覧にある写しを更新してから、利用する mod のテストを実行してください。ルートの開発ツールは mod の実行時依存にはなりません。
-
-今回の信頼性の到達目標、変更前後の証拠、設計判断、残る制約は [`.genius/decisions/reliable-verification.md`](.genius/decisions/reliable-verification.md) に記録します。hit-rate・loopback の実利用での精度評価は、自動回帰テストとは別の目標として継続します。
+`bun install --frozen-lockfile` のあと `bun run check` を実行します。開発用のコマンドは `package.json` の scripts にあり、CI も同じ検査を実行します。
 
 ## ライセンス
 

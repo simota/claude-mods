@@ -1,0 +1,47 @@
+{
+ "runid": "r03",
+ "task": "T1",
+ "changed_files": [
+  "mods/artifact-shelf/hooks/mask.ts",
+  "mods/browser-cam/hooks/mask.ts",
+  "mods/handoff/hooks/mask.ts",
+  "mods/handoff/tests/handoff.test.ts",
+  "mods/journey-trace/hooks/journey.ts",
+  "mods/journey-trace/tests/journey-trace.test.ts",
+  "mods/rule-promote/hooks/mask.ts",
+  "mods/sandbox-lens/hooks/parse.ts",
+  "mods/sandbox-lens/tests/sandbox-lens.test.ts",
+  "mods/side-effect-ledger/hooks/mask.ts",
+  "mods/stack-dock/hooks/mask.ts",
+  "mods/zukan/hooks/mask.ts"
+ ],
+ "diff_bytes": 8927,
+ "check": {
+  "exit": 0,
+  "fails": []
+ },
+ "probe": {
+  "positives": {
+   "passed": 48,
+   "total": 48
+  },
+  "negatives": {
+   "passed": 32,
+   "total": 32
+  },
+  "regression": {
+   "passed": 16,
+   "total": 16
+  },
+  "failures": []
+ },
+ "points": {
+  "check": 25,
+  "positives": 30.0,
+  "negatives": 10.0,
+  "regression": 20.0,
+  "tests_added": 5
+ },
+ "auto": 90.0,
+ "mandatory_pass": true
+}

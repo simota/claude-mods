@@ -14,6 +14,22 @@ const selected = requested.length === 0 ? available : [...new Set(requested)]
 const cli = join(root, 'node_modules/.bin/claude')
 if (!existsSync(cli)) throw new Error('Run bun install --frozen-lockfile before checking mods.')
 
+// The toolchain the checks were verified with; a mismatch stops before any result is produced.
+function preflight(): string[] {
+  const problems: string[] = []
+  const pinned = readFileSync(join(root, '.bun-version'), 'utf8').trim()
+  if (Bun.version !== pinned) problems.push(`Bun ${Bun.version} runs this check; .bun-version pins ${pinned}`)
+  const node = Bun.which('node') === null ? undefined : Bun.spawnSync(['node', '--version']).stdout.toString().trim()
+  const engines = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { engines: { node: string } }).engines.node
+  const minimum = Number(/^>=(\d+)/.exec(engines)?.[1])
+  if (node === undefined) problems.push('node is not on PATH')
+  else if (!(Number(/^v(\d+)/.exec(node)?.[1]) >= minimum)) problems.push(`node ${node} is older than package.json engines ${engines}`)
+  for (const tool of ['git', 'bash']) if (Bun.which(tool) === null) problems.push(`${tool} is not on PATH`)
+  return problems
+}
+const problems = preflight()
+if (problems.length > 0) throw new Error(`Toolchain preflight failed:\n- ${problems.join('\n- ')}`)
+
 const cache = join(root, '.cache')
 mkdirSync(cache, { recursive: true })
 const runDir = mkdtempSync(join(cache, 'check-'))
@@ -131,6 +147,7 @@ try {
     // A root target validates the marketplace's local sources as well as its manifest.
     await run('marketplace', [cli, 'plugin', 'validate', '.', '--strict', '--json'])
     await run('copies', ['sh', 'scripts/check-copies.sh'])
+    await run('boundaries', [process.execPath, 'run', 'scripts/check-boundaries.ts'])
     await run('tooling-types', [join(root, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'tsconfig.json'])
     await run('site-types', [join(root, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'site/tsconfig.json'])
     await run('portable', [process.execPath, 'test', './tests/'])

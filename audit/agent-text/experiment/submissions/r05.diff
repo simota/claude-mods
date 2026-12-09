@@ -1,0 +1,66 @@
+diff --git a/site/scripts/serve.ts b/site/scripts/serve.ts
+index c753148..3a743c4 100644
+--- a/site/scripts/serve.ts
++++ b/site/scripts/serve.ts
+@@ -62,12 +62,56 @@ const server = Bun.serve({
+     const rangeHeader = req.headers.get('range');
+ 
+     if (rangeHeader && file.size > 0) {
+-      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader);
+-      if (match) {
++      const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
++      if (match && (match[1] || match[2])) {
+         const total = file.size;
+-        const start = match[1] ? Number(match[1]) : 0;
+-        const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+-        if (start >= 0 && start <= end && start < total) {
++        const big = BigInt(total);
++        let start: number;
++        let end: number;
++        let ok = true;
++        if (!match[1]) {
++          const n = BigInt(match[2] ?? '0');
++          if (n === 0n) {
++            ok = false;
++            start = 0;
++            end = 0;
++          } else {
++            start = n >= big ? 0 : total - Number(n);
++            end = total - 1;
++          }
++        } else {
++          const a = BigInt(match[1]);
++          if (match[2] && BigInt(match[2]) < a) {
++            // a > b: invalid, ignore header
++            return new Response(file, {
++              headers: {
++                'Content-Type': contentType,
++                'Accept-Ranges': 'bytes',
++                'Cache-Control': 'no-cache',
++              },
++            });
++          }
++          if (a >= big) {
++            ok = false;
++            start = 0;
++            end = 0;
++          } else {
++            start = Number(a);
++            end = match[2] && BigInt(match[2]) < big ? Number(match[2]) : total - 1;
++          }
++        }
++        if (!ok) {
++          return new Response(null, {
++            status: 416,
++            headers: {
++              'Content-Type': contentType,
++              'Accept-Ranges': 'bytes',
++              'Content-Range': `bytes */${total}`,
++              'Cache-Control': 'no-cache',
++            },
++          });
++        }
++        {
+           return new Response(file.slice(start, end + 1), {
+             status: 206,
+             headers: {
