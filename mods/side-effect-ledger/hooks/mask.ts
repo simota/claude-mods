@@ -195,8 +195,9 @@ const SECRETS: Mask[] = [
   [/\b(glpat-)[\w-]{20,}/g, '$1***'],
   [/\b(npm_)[A-Za-z0-9]{36}\b/g, '$1***'],
   [/\b((?:sk|rk)_(?:live|test)_)[A-Za-z0-9]{10,}/g, '$1***'],
-  // A key may end in `-`, where no word boundary follows.
-  [/\bAIza[\w-]{35}(?![\w-])/g, 'AIza***'],
+  // Exactly 35 after AIza, then no word character (a `-backup` suffix may follow), or the key's own
+  // last character is `-`, after which no word boundary need follow.
+  [/\bAIza[\w-]{35}(?:(?!\w)|(?<=-))/g, 'AIza***'],
   // Started only where no word or hyphen comes before, so `eyJ-eyJ-…` is not rescanned from each one.
   [/(?<![\w-])eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]*/g, 'eyJ***'],
 ]

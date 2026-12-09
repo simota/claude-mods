@@ -113,3 +113,24 @@ describe('I7 no secret in a documented form survives (the contract)', () => {
     expect(now).toBeLessThan(before)
   })
 })
+
+describe('I8 a fix never masks less than the version before it', () => {
+  // Codex review of this change: `(?![\w-])` dropped keys v6 masked (AIza… followed by -backup.txt).
+  // Known key shapes, any body, then any text after: HEAD leaks nothing that v6 masked.
+  const body = (n: number) => fc.string({ unit: fc.constantFrom('a', 'Q', '1', '-', '_'), minLength: n, maxLength: n })
+  const key = fc.oneof(
+    body(35).map(b => `AIza${b}`),
+    body(20).map(b => `glpat-${b}`),
+    fc.string({ unit: fc.constantFrom('a', 'Q', '1'), minLength: 36, maxLength: 36 }).map(b => `npm_${b}`),
+    body(20).map(b => `sk-ant-${b}`),
+    fc.string({ unit: fc.constantFrom('a', 'Q', '1'), minLength: 12, maxLength: 20 }).map(b => `ghp_${b}`),
+  )
+  const after = fc.constantFrom('', ' next', '-backup.txt', '-', '-x', 'x', '.txt', '_y', ':1', '/p', '"')
+  test('on known key shapes followed by any text', () => {
+    const v6 = byName('v6').mask
+    fc.assert(fc.property(fc.constantFrom('', 'echo ', 'fatal: '), key, after, (lead, k, tail) => {
+      const text = `${lead}${k}${tail}`
+      return v6(text).includes(LEAK) || !maskedOf(text).includes(LEAK)
+    }), { numRuns: 5000, seed: SEED })
+  })
+})
