@@ -13,6 +13,7 @@
     "test:mods": "bun run scripts/check.ts test",
     "test:portable": "bun test ./tests/",
     "check:copies": "sh scripts/check-copies.sh",
+    "check:boundaries": "bun run scripts/check-boundaries.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p site/tsconfig.json",
     "build:site": "bun run site/scripts/build.ts"
   },
