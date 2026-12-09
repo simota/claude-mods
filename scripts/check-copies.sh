@@ -10,7 +10,7 @@ for group in \
   'mods/done-gate/hooks/execution.ts mods/hit-rate/hooks/execution.ts mods/kachi/hooks/execution.ts' \
   'mods/zukan/hooks/mask.ts mods/side-effect-ledger/hooks/mask.ts mods/artifact-shelf/hooks/mask.ts mods/browser-cam/hooks/mask.ts mods/stack-dock/hooks/mask.ts mods/rule-promote/hooks/mask.ts mods/handoff/hooks/mask.ts' \
   'mods/review-mods/hooks/fingerprint.ts mods/ci-rehearsal/hooks/fingerprint.ts' \
-  'mods/rule-promote/hooks/store.ts mods/hit-rate/hooks/store.ts mods/loopback/hooks/store.ts'; do
+  'mods/rule-promote/hooks/store.ts mods/hit-rate/hooks/store.ts mods/loopback/hooks/store.ts mods/todo-agent/hooks/store.ts'; do
   set -- $group
   owner=$1
   shift

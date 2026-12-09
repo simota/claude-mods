@@ -5,14 +5,20 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { TodoItem } from '../types'
 import {
   addTodos,
+  ASK_MAX_ITEMS,
+  askFor,
   extractTodos,
-  isOverwritten,
+  fromStore,
+  markDone,
   MAX_ITEMS,
   MAX_STORE_CHARS,
   MAX_TEXT,
+  RECENT_DONE,
+  recentDoneFor,
+  reopen,
+  reopenable,
   STORED_TEXT_NOTE,
   unclosedSpan,
-  unionItems,
 } from '../hooks/todos'
 
 const PROJECT = '/repo/app'
@@ -26,6 +32,69 @@ function world(on: On, entries: Record<string, unknown> = {}, { store = true } =
   on('session.id', () => ({ value: 'session-1' }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('ui.log', () => ({ value: undefined }))
+  toasts.length = 0
+  on('ui.toast', ($, e) => {
+    toasts.push(String(e.text))
+    return { value: undefined }
+  })
+}
+
+const toasts: string[] = []
+
+/**
+ * A store that keeps a version per key, as the engine's does: a conditional write on a
+ * version another writer has moved past is refused. `beforeWrite` lands another session's
+ * write right before this module's next one.
+ */
+function versioned(on: On, initial: Record<string, unknown>) {
+  const values: Record<string, unknown> = { ...initial }
+  const versions = new Map(Object.keys(initial).map(key => [key, 1]))
+  const control = {
+    beforeWrite: undefined as ((value: unknown) => unknown) | undefined,
+    failWrites: false,
+    conflicts: 0,
+    writes: 0,
+    value: (key: string) => values[key],
+  }
+  on('store.get', ($, e) => ({ value: values[e.key], ...(e.isVersioned ? { version: versions.get(e.key) ?? 0 } : {}) }))
+  on('store.set', ($, e) => {
+    if (control.failWrites) return { deny: 'store write temporarily unavailable' }
+    if (control.beforeWrite !== undefined) {
+      values[e.key] = control.beforeWrite(values[e.key])
+      versions.set(e.key, (versions.get(e.key) ?? 0) + 1)
+      control.beforeWrite = undefined
+    }
+    if (e.ifVersion !== undefined && e.ifVersion !== (versions.get(e.key) ?? 0)) {
+      control.conflicts += 1
+      return { value: { isSet: false, version: versions.get(e.key) ?? 0 } }
+    }
+    control.writes += 1
+    values[e.key] = e.value
+    const version = (versions.get(e.key) ?? 0) + 1
+    versions.set(e.key, version)
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version } }
+  })
+  return control
+}
+
+function pane($: Engine, surface: (typeof SURFACES)[number]) {
+  return $.ui.mount({
+    plugin: 'todo-agent',
+    surface,
+    component: 'Pane',
+    requestId: 'todo-agent',
+    props: {
+      title: 'TODO(agent)',
+      isFocused: true,
+      bodyColumns: 80,
+      placement: 'dock',
+      scroll: { offset: 0, bodyRows: 20 },
+      view: {},
+    },
+  })
 }
 
 function reply(uuid: string, text: string): SessionAppendInput {
@@ -117,17 +186,59 @@ describe('extractTodos', () => {
     expect(extractTodos(text)).toEqual(['before the fence', 'after the fences'])
   })
 
-  test('union keeps both lists, done winning, and spots a list written over', () => {
-    const mine = [item('a', true, 1), item('b', false, 2)]
-    const theirs = [item('a', false, 1), item('c', false, 3)]
-    const both = unionItems(theirs, mine)
-    expect(both.map(one => [one.id, one.isDone])).toEqual([
-      ['a', true],
-      ['c', false],
-      ['b', false],
-    ])
-    expect(isOverwritten(mine, theirs)).toBe(true)
-    expect(isOverwritten(mine, both)).toBe(false)
+  test('完了 stamps the time, 戻す undoes it, and neither touches another item', () => {
+    const items = [item('a', false, 1), item('b', false, 2)]
+    const done = markDone(items, 'a', 50)
+    expect(done.find(one => one.id === 'a')).toEqual({ ...item('a', true, 1), doneAt: 50 })
+    expect(done.find(one => one.id === 'b')).toEqual(item('b', false, 2))
+    expect(reopen(done, 'a')).toEqual(items)
+  })
+
+  test('nothing to change answers the same list, so no write follows', () => {
+    const items = [item('a', true, 1), item('b', false, 2)]
+    expect(markDone(items, 'a', 9)).toBe(items)
+    expect(markDone(items, 'gone', 9)).toBe(items)
+    expect(reopen(items, 'b')).toBe(items)
+    expect(reopenable(items, 'gone')).toBe('missing')
+    expect(addTodos(items, [item('b', false, 3)])).toBe(items)
+  })
+
+  test('a reply stored twice (same id) is not added twice, even after its item was done', () => {
+    const items = [item('u1:0', true, 1)]
+    expect(addTodos(items, [{ ...item('u1:0', false, 1) }])).toBe(items)
+  })
+
+  test('戻す is refused when the same text is open again in the project', () => {
+    const items = [{ ...item('old', true, 1), text: 'bump deps', doneAt: 5 }, { ...item('new', false, 6), text: 'bump deps' }]
+    expect(reopenable(items, 'old')).toBe('duplicate')
+    expect(reopen(items, 'old')).toBe(items)
+  })
+
+  test(`recent done lists this project's last ${RECENT_DONE} done through the pane, newest first`, () => {
+    const items = [
+      ...Array.from({ length: RECENT_DONE + 2 }, (_, i) => ({ ...item(`d${i}`, true, i), doneAt: 100 + i })),
+      item('legacy-done', true, 50),
+      { ...item('elsewhere', true, 1), project: '/p/other', doneAt: 999 },
+      item('open', false, 1),
+    ]
+    expect(recentDoneFor(items, PROJECT).map(one => one.id)).toEqual(['d6', 'd5', 'd4', 'd3', 'd2'])
+  })
+
+  test('items stored before 0.2.0 still load; a malformed doneAt is dropped, the item kept', () => {
+    const legacy = { id: 'x', text: 't', project: PROJECT, sessionId: 's', createdAt: 1, isDone: true }
+    const loaded = fromStore([legacy, { ...legacy, id: 'y', doneAt: 'soon' }, { ...legacy, id: 'z', isDone: false, doneAt: 4 }, { id: 3 }])
+    expect(loaded).toEqual([legacy, { ...legacy, id: 'y' }, { ...legacy, id: 'z', isDone: false }])
+  })
+
+  test('the ask names each item and has Claude check the current state first', () => {
+    expect(askFor([{ ...item('a', false, 1), text: 'rotate the API key' }])).toBe(
+      '次の TODO(agent) に取り組んでください。着手する前に現状を確かめ、すでに済んでいるものや不要になったものはそう伝えてください。\n- rotate the API key\n',
+    )
+    const many = Array.from({ length: ASK_MAX_ITEMS + 3 }, (_, i) => item(`t${i}`, false, i))
+    const lines = askFor(many).trimEnd().split('\n')
+    expect(lines[0]).toStartWith(`次の TODO(agent) ${ASK_MAX_ITEMS + 3} 件に取り組んでください。`)
+    expect(lines.filter(line => line.startsWith('- ')).length).toBe(ASK_MAX_ITEMS)
+    expect(lines.at(-1)).toBe('（ほか 3 件は /todos で確認できます）')
   })
 
   test('a done item does not block the same TODO coming back', () => {
@@ -185,22 +296,53 @@ describe('todo-agent', () => {
     for (const text of ['one', 'two', 'three', 'first']) expect(lines).toContain(`  - ${text}`)
   })
 
-  test("another session's write in between is merged, not lost", async ($, on) => {
+  test("another session's write between the read and the write is kept, and so is ours", async ($, on) => {
     world(on, {}, { store: false })
-    // Right after this module's first write, another session lands its own list over it.
-    const theirs = [{ ...item('theirs', false, 5), text: 'from the other session' }]
-    let value: unknown = theirs
-    let writes = 0
-    on('store.get', () => ({ value }))
-    on('store.set', ($, e) => {
-      writes += 1
-      value = writes === 1 ? theirs : e.value
-      return { value: undefined }
-    })
+    const store = versioned(on, { items: [] })
+    // Right before this module's first write, another session lands its own item.
+    store.beforeWrite = () => [{ ...item('theirs', false, 5), text: 'from the other session' }]
     await $.session.append(reply('u1', '#TODO(agent): mine'))
 
-    expect(writes).toBe(2)
-    expect((value as TodoItem[]).map(one => one.text).sort()).toEqual(['from the other session', 'mine'])
+    expect(store.conflicts).toBe(1)
+    expect((store.value('items') as TodoItem[]).map(one => one.text).sort()).toEqual(['from the other session', 'mine'])
+  })
+
+  test('戻す while another session marks a different item done keeps both changes', async ($, on) => {
+    world(on, {}, { store: false })
+    const store = versioned(on, { items: [{ ...item('a', true, 1), doneAt: 10 }, item('b', false, 2)] })
+    await $.session.start({ cwd: PROJECT, sessionId: 'session-1' } as never)
+    const ui = await pane($, 'terminal')
+    store.beforeWrite = value => markDone(fromStore(value), 'b', 20)
+    await ui.press({ key: 'reopen:a' })
+
+    const stored = store.value('items') as TodoItem[]
+    expect(stored.map(one => [one.id, one.isDone])).toEqual([['a', false], ['b', true]])
+    await ui.unmount()
+  })
+
+  test('a save that keeps failing is told in a toast and the item stays open', async ($, on) => {
+    world(on, {}, { store: false })
+    const store = versioned(on, { items: [item('a', false, 1)] })
+    await $.session.start({ cwd: PROJECT, sessionId: 'session-1' } as never)
+    const ui = await pane($, 'desktop')
+    store.failWrites = true
+    await ui.press({ key: 'done:a' })
+
+    expect(toasts.at(-1)).toBe('TODO(agent) を保存できませんでした（完了）。もう一度押してください。')
+    expect(await ui.find({ type: 'Button', key: 'done:a' })).toBeDefined()
+    expect((store.value('items') as TodoItem[])[0]?.isDone).toBe(false)
+    store.failWrites = false
+    await ui.press({ key: 'done:a' })
+    expect((store.value('items') as TodoItem[])[0]?.isDone).toBe(true)
+    await ui.unmount()
+  })
+
+  test('the same reply stored twice writes once', async ($, on) => {
+    world(on, {}, { store: false })
+    const store = versioned(on, { items: [] })
+    await $.session.append(reply('u1', '#TODO(agent): once'))
+    await $.session.append(reply('u1', '#TODO(agent): once'))
+    expect(store.writes).toBe(1)
   })
 
   test('leaves the row as it came', async ($, on) => {
@@ -223,32 +365,75 @@ describe('todo-agent', () => {
   })
 
   for (const surface of SURFACES) {
-    test(`the ${surface} pane lists open items and 完了 marks one done`, async ($, on) => {
+    test(`the ${surface} pane: 完了 moves an item to 最近完了, 戻す brings it back, both kept in the store`, async ($, on) => {
       world(on, { items: [item('older', false, 1), item('newer', false, 2)] })
       const opened = await todos($, '')
       expect(opened.text).toBe('TODO(agent) ペインを開きました（2 件）。')
 
-      const ui = await $.ui.mount({
-        plugin: 'todo-agent',
-        surface,
-        component: 'Pane',
-        requestId: 'todo-agent',
-        props: {
-          title: 'TODO(agent)',
-          isFocused: true,
-          bodyColumns: 80,
-          placement: 'dock',
-          scroll: { offset: 0, bodyRows: 20 },
-          view: {},
-        },
-      })
+      const ui = await pane($, surface)
       expect(await ui.find({ type: 'Text', text: /newer/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: '最近完了' })).toBeUndefined()
       await ui.press({ key: 'done:newer' })
 
-      expect(await ui.find({ type: 'Text', text: /newer/ })).toBeUndefined()
-      expect(await ui.find({ type: 'Text', text: /older/ })).toBeDefined()
+      expect(await ui.find({ type: 'Button', key: 'done:newer' })).toBeUndefined()
+      expect(await ui.find({ type: 'Button', key: 'reopen:newer' })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: '最近完了' })).toBeDefined()
       expect((await todos($, 'all')).text).toBe(`${STORED_TEXT_NOTE}\n\n${PROJECT} (1)\n  - older`)
+
+      // A later session reading the store still offers 戻す.
+      await $.session.start({ cwd: PROJECT, sessionId: 'session-2' } as never)
+      expect(await ui.find({ type: 'Button', key: 'reopen:newer' })).toBeDefined()
+
+      await ui.press({ key: 'reopen:newer' })
+      expect(await ui.find({ type: 'Button', key: 'done:newer' })).toBeDefined()
+      expect(await ui.find({ type: 'Button', key: 'reopen:newer' })).toBeUndefined()
+      expect((await todos($, 'all')).text).toBe(`${STORED_TEXT_NOTE}\n\n${PROJECT} (2)\n  - newer\n  - older`)
+      await ui.unmount()
+    })
+
+    test(`the ${surface} pane puts one item, or all of them, into the prompt`, async ($, on) => {
+      world(on, { items: [{ ...item('a', false, 1), text: 'bump deps' }, { ...item('b', false, 2), text: 'rotate the key' }] })
+      const filled: { text: string; mode?: string }[] = []
+      on('prompt.fill', ($, e) => {
+        filled.push({ text: e.text, mode: e.mode })
+        return { isFilled: true } as never
+      })
+      await todos($, '')
+      const ui = await pane($, surface)
+      await ui.press({ key: 'ask:a' })
+      await ui.press({ key: 'ask:all' })
+
+      expect(filled.map(one => one.mode)).toEqual(['insert', 'insert'])
+      expect(filled[0]?.text).toEndWith('\n- bump deps\n')
+      expect(filled[1]?.text).toStartWith('次の TODO(agent) 2 件に取り組んでください。')
+      expect(filled[1]?.text).toEndWith('\n- rotate the key\n- bump deps\n')
+      // Asking is not finishing: both stay open.
+      expect((await todos($, 'all')).text).toBe(`${STORED_TEXT_NOTE}\n\n${PROJECT} (2)\n  - rotate the key\n  - bump deps`)
       await ui.unmount()
     })
   }
+
+  test('a prompt that cannot take the ask says so and changes nothing', async ($, on) => {
+    world(on, { items: [item('a', false, 1)] })
+    on('prompt.fill', () => ({ isFilled: false, refusal: 'dialog' }) as never)
+    await todos($, '')
+    const ui = await pane($, 'terminal')
+    expect(await ui.find({ type: 'Button', key: 'ask:all' })).toBeUndefined()
+    await ui.press({ key: 'ask:a' })
+    expect(toasts).toEqual(['プロンプト欄に入れられませんでした。/todos all で一覧を表示できます。'])
+    expect(await ui.find({ type: 'Button', key: 'done:a' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('戻す does not open a second copy of a TODO that came back in a later reply', async ($, on) => {
+    world(on, { items: [{ ...item('old', true, 1), text: 'bump deps', doneAt: 5 }] })
+    await todos($, '')
+    await $.session.append(reply('u9', '#TODO(agent): bump deps'))
+    const ui = await pane($, 'desktop')
+    await ui.press({ key: 'reopen:old' })
+
+    expect(toasts).toEqual(['同じ TODO(agent) が未完了にあるため、戻しませんでした。'])
+    expect((await todos($, 'all')).text).toBe(`${STORED_TEXT_NOTE}\n\n${PROJECT} (1)\n  - bump deps`)
+    await ui.unmount()
+  })
 })
