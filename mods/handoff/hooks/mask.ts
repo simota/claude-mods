@@ -1,5 +1,6 @@
-// Masking credentials in a command before it is kept, as sandbox-lens does (copied from its
-// parse.ts: mods share no code).
+// Masking credentials in a command or an output line before it is kept or shown. zukan owns this
+// file; every mod that masks carries an identical copy (mods share no code), kept in step by
+// scripts/check-copies.sh. Property tests: tests/credential-mask/.
 
 const EXAMPLE_CHARS = 120
 
@@ -74,9 +75,31 @@ function valueEnd(text: string, start: number, inQuote: Quote, inUrl: boolean, m
   return { end, hasValue, close: inQuote !== '' && quote === '' ? inQuote : '' }
 }
 
+// The quote still open at the end of the text, read as the value scan reads quotes.
+function openQuoteAtEnd(text: string): Quote {
+  let quote: Quote = ''
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i] as string
+    if (char === '\\' && quote !== "'") i++
+    else if (quote !== '') { if (char === quote) quote = '' }
+    else if (char === '"' || char === "'") quote = char
+  }
+  return quote
+}
+
 // Match only credential prefixes, then consume their values in a linear scan. Quoting
 // context is advanced once across the input; repeated nonsecret `a=a=…` is never recursive.
-function maskValues(text: string, pattern: RegExp, accepts: (match: RegExpExecArray) => boolean = () => true, mode: ValueMode = 'word') {
+// `quoteOf` names the quote a match itself shows opening its argument (-H "Key: …"), which
+// outranks the quote the scan infers. In text whose quotes do not balance (an apostrophe in
+// prose, a log line cut in half) the inferred quote may be wrong, so the value is also read
+// as unquoted and the longer reading is kept: a stray quote can widen the mask, never narrow it.
+function maskValues(
+  text: string,
+  pattern: RegExp,
+  accepts: (match: RegExpExecArray) => boolean = () => true,
+  mode: ValueMode = 'word',
+  quoteOf: (match: RegExpExecArray) => string | undefined = () => undefined,
+) {
   const parts: string[] = []
   let copied = 0
   let scanned = 0
@@ -84,6 +107,7 @@ function maskValues(text: string, pattern: RegExp, accepts: (match: RegExpExecAr
   let urlStart = -1
   let jsonFields: { start: number; end: number }[] | undefined
   let fieldIndex = 0
+  let balanced: boolean | undefined
   pattern.lastIndex = 0
   for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
     if (!accepts(match)) continue
@@ -111,7 +135,13 @@ function maskValues(text: string, pattern: RegExp, accepts: (match: RegExpExecAr
     const inJson = field !== undefined && field.start <= start && start < field.end
     // A URL in an earlier JSON field cannot give a later password URL boundaries.
     const inUrl = urlStart >= 0 && (!inJson || urlStart >= (field?.start ?? 0))
-    const value = valueEnd(text, start, quote, inUrl, mode, inJson)
+    const local = quoteOf(match)
+    const inQuote: Quote = local === '"' || local === "'" ? local : quote
+    let value = valueEnd(text, start, inQuote, inUrl, mode, inJson)
+    if (inQuote !== '' && (balanced ??= openQuoteAtEnd(text) === '') === false) {
+      const bare = valueEnd(text, start, '', inUrl, mode, inJson)
+      if (bare.hasValue && (!value.hasValue || bare.end > value.end)) value = bare
+    }
     if (!value.hasValue || (mode === 'userinfo' && text[value.end] !== '@')) continue
     parts.push(text.slice(copied, start), '***', value.close)
     copied = value.end
@@ -131,19 +161,23 @@ function maskStructured(text: string): string {
   // Userinfo ends at @, not at an apostrophe (which is legal in a URI) or a shell
   // quote joining adjacent pieces. Keep the username, authority, path and outer quote.
   masked = maskValues(masked, /\b[a-z][\w+.-]{0,31}:\/\/[^/\s:@?#]+:/gi, undefined, 'userinfo')
-  masked = maskValues(masked, /\b[a-z][\w+.-]{0,31}:\/\/(?=[^/\s:@*?#]+@)/gi, undefined, 'userinfo')
+  // A token alone may hold `*` (a legal userinfo character); only an already masked `***@` is skipped.
+  masked = maskValues(masked, /\b[a-z][\w+.-]{0,31}:\/\/(?!\*\*\*@)(?=[^/\s:@?#]+@)/gi, undefined, 'userinfo')
   // Quoted credential headers consume the whole argument. Authorization is handled
   // separately to keep its scheme. An unquoted header must put its value next to the
   // colon: grep -H password: config.yml does not carry config.yml as a password.
   masked = maskValues(masked,
     /(?:^|\s)(?:-H|--header)(?:=|\s*)(?:(["'])([\w-]+)(:\s*)|([\w-]+):)/g,
     match => isSecretName(match[2] ?? match[4] ?? ''),
+    undefined,
+    match => match[1],
   )
-  masked = maskValues(masked, /authorization:\s*(?:(?:bearer|basic|token)\s+)?/gi)
-  masked = maskValues(masked, /\bcookie:\s*/gi, undefined, 'cookie')
+  // A quote right before the header name opens its argument (-H "Authorization: …").
+  masked = maskValues(masked, /(?:(?<=(["']))|(?<!["']))authorization:\s*(?:(?:bearer|basic|token)\s+)?/gi, undefined, 'word', match => match[1])
+  masked = maskValues(masked, /(?:(?<=(["']))|(?<!["']))\bcookie:\s*/gi, undefined, 'cookie', match => match[1])
   masked = maskValues(masked, /\bbearer\s+(?!\*\*\*)/gi)
   // Keep the user, but consume the password's quoted fragments and escaped delimiters.
-  masked = maskValues(masked, /(?:^|\s)(?:-u|--user)(?:=|\s+)?["']?[^\s:'"\\]+:/g)
+  masked = maskValues(masked, /(?:^|\s)(?:-u|--user)(?:=|\s+)?(["'])?[^\s:'"\\]+:/g, undefined, 'word', match => match[1])
   masked = maskValues(masked, /--(?:client-secret|api-?key|secret|token|auth-token|access-token|password|passwd)(?:=|\s+)/gi)
   // Start once per name, including option dashes, not again after every hyphen.
   masked = maskValues(masked, /(?<![\w-])(-*[A-Za-z][\w-]*)=/g, match => isSecretName(match[1] ?? ''))
@@ -161,7 +195,8 @@ const SECRETS: Mask[] = [
   [/\b(glpat-)[\w-]{20,}/g, '$1***'],
   [/\b(npm_)[A-Za-z0-9]{36}\b/g, '$1***'],
   [/\b((?:sk|rk)_(?:live|test)_)[A-Za-z0-9]{10,}/g, '$1***'],
-  [/\bAIza[\w-]{35}\b/g, 'AIza***'],
+  // A key may end in `-`, where no word boundary follows.
+  [/\bAIza[\w-]{35}(?![\w-])/g, 'AIza***'],
   // Started only where no word or hyphen comes before, so `eyJ-eyJ-…` is not rescanned from each one.
   [/(?<![\w-])eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]*/g, 'eyJ***'],
 ]
