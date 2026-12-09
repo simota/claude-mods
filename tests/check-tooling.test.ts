@@ -78,7 +78,7 @@ describe('check-boundaries', () => {
 })
 
 describe('check-copies', () => {
-  const files = readFileSync(join(repo, 'scripts/check-copies.sh'), 'utf8').match(/mods\/[\w-]+\/hooks\/[\w.-]+\.ts/g) ?? []
+  const files = readFileSync(join(repo, 'scripts/check-copies.sh'), 'utf8').match(/mods\/[\w-]+\/(?:hooks|tests)\/[\w.-]+\.ts/g) ?? []
   const copy = (name: string) => {
     const root = join(scratch, name)
     mkdirSync(join(root, 'scripts'), { recursive: true })
