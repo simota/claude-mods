@@ -160,7 +160,9 @@ describe('check.ts', () => {
   test('a dependency contract change that breaks a consumer fails its types check', () => {
     const root = staged('dependency-types', ['handoff', 'todo-agent', 'side-effect-ledger', 'done-gate', 'kachi'])
     const passing = run([process.execPath, 'scripts/check.ts', 'validate', 'handoff'], root)
-    expect(passing.output).toContain('PASS types/handoff')
+    const report = /Reports: (\S+)/.exec(passing.output)![1]!
+    const summary = JSON.parse(readFileSync(join(root, report, 'summary.json'), 'utf8')) as { results: { check: string; exitCode: number; reused?: true }[] }
+    expect(summary.results.find(result => result.check === 'types/handoff')).toMatchObject({ exitCode: 0 })
     expect(passing.exitCode).toBe(0)
     const contract = join(root, 'mods/done-gate/types/index.d.ts')
     writeFileSync(contract, readFileSync(contract, 'utf8').replace('isFlagged: boolean', 'isFlagged: string'))
@@ -169,4 +171,48 @@ describe('check.ts', () => {
     expect(failing.output).toContain('FAIL types/handoff')
     expect(failing.output).toContain('TS2322')
   }, 120_000)
+
+  test('reuses a pass only while its inputs are unchanged, never a failure, and --fresh reruns it', () => {
+    const root = staged('reuse', ['token-lens', 'zukan'])
+    const check = (...argv: string[]) => run([process.execPath, 'scripts/check.ts', 'test', ...argv], root)
+    expect(check('token-lens', 'zukan').output).toContain('(2 ran, 0 reused')
+    const again = check('token-lens', 'zukan')
+    expect(again.exitCode).toBe(0)
+    expect(again.output).toContain('(0 ran, 2 reused')
+    expect(check('--fresh', 'token-lens').output).toContain('(1 ran, 0 reused')
+
+    const suite = join(root, 'mods/token-lens/tests/token-lens.test.ts')
+    const original = readFileSync(suite, 'utf8')
+    writeFileSync(suite, original.replace(/expect\(/, 'expect(1).toBe(2); expect('))
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const failing = check('token-lens', 'zukan')
+      expect(failing.exitCode).toBe(1)
+      expect(failing.output).toContain('(1 ran, 1 reused')
+      expect(failing.output).toContain('FAIL test/token-lens (4 pass, 1 fail)')
+      expect(failing.output).toContain('Expected: 2')
+      expect(failing.output).toContain('Received: 1')
+      expect(failing.output).toContain('Failed: test/token-lens')
+    }
+    writeFileSync(suite, original)
+    expect(check('token-lens').output).toContain('(0 ran, 1 reused')
+  }, 120_000)
+
+  test('a changed dependency or a new untracked file reruns the checks that read it', () => {
+    const root = staged('reuse-git', ['handoff', 'todo-agent', 'side-effect-ledger', 'done-gate', 'kachi'])
+    expect(run(['git', 'init', '-q'], root).exitCode).toBe(0)
+    const validate = () => run([process.execPath, 'scripts/check.ts', 'validate', 'handoff', 'kachi'], root)
+    expect(validate().output).toContain('(3 ran, 0 reused')
+    expect(validate().output).toContain('(0 ran, 3 reused')
+    writeFileSync(join(root, 'mods/kachi/hooks/extra.ts'), 'export const extra = 1\n')
+    expect(validate().output).toContain('(3 ran, 0 reused')
+    writeFileSync(join(root, 'mods/handoff/hooks/extra.ts'), 'export const extra = 1\n')
+    expect(validate().output).toContain('(2 ran, 1 reused')
+  }, 120_000)
+
+  test('says when a run is not the full check', () => {
+    const root = staged('scope', ['token-lens'])
+    const result = run([process.execPath, 'scripts/check.ts', 'validate', 'token-lens'], root)
+    expect(result.exitCode).toBe(0)
+    expect(result.output).toContain('Not a full check: only validate, 1 of 1 mods.')
+  }, 60_000)
 })

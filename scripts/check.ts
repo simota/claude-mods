@@ -1,14 +1,20 @@
-import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const mode = process.argv[2] ?? 'all'
-if (!['all', 'validate', 'test'].includes(mode)) throw new Error('Usage: bun run scripts/check.ts [all|validate|test] [mod ...]')
+const args = process.argv.slice(2)
+const fresh = args.includes('--fresh')
+const positional = args.filter(arg => arg !== '--fresh')
+const mode = positional[0] ?? 'all'
+if (!['all', 'validate', 'test'].includes(mode) || args.some(arg => arg.startsWith('-') && arg !== '--fresh')) {
+  throw new Error('Usage: bun run scripts/check.ts [all|validate|test] [--fresh] [mod ...]')
+}
 
 type Manifest = { name: string; types?: string; dependencies?: string[] }
 const available = readdirSync(join(root, 'mods')).filter(name => existsSync(join(root, 'mods', name, '.claude-plugin/plugin.json'))).sort()
-const requested = process.argv.slice(3).map(name => name.replace(/^mods\//, '').replace(/\/$/, ''))
+const requested = positional.slice(1).map(name => name.replace(/^mods\//, '').replace(/\/$/, ''))
 for (const name of requested) if (!available.includes(name)) throw new Error(`Unknown mod: ${name}`)
 const selected = requested.length === 0 ? available : [...new Set(requested)]
 const cli = join(root, 'node_modules/.bin/claude')
@@ -51,8 +57,43 @@ const env = {
   DISABLE_ERROR_REPORTING: '1',
 }
 
-type Result = { check: string; exitCode: number; seconds: number; log: string; passed?: number; failed?: number }
+type Result = { check: string; exitCode: number; seconds: number; log?: string; passed?: number; failed?: number; reused?: true }
 const results: Result[] = []
+
+// A check that passed is not run again while its inputs are byte-identical: the files it reads
+// (the mod and the mods it depends on, or the whole tree for root checks) and the toolchain.
+// Failures are never reused; --fresh runs everything.
+const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
+function treeFiles(): string[] {
+  if (existsSync(join(root, '.git'))) {
+    const listed = Bun.spawnSync(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root })
+    if (listed.exitCode === 0) return [...new Set(listed.stdout.toString().split('\0').filter(Boolean))].filter(file => existsSync(join(root, file))).sort()
+  }
+  const found: string[] = []
+  const walk = (directory: string) => {
+    for (const name of readdirSync(join(root, directory))) {
+      const path = directory === '' ? name : `${directory}/${name}`
+      if (['.git', '.cache', 'node_modules'].includes(name)) continue
+      if (lstatSync(join(root, path)).isDirectory()) walk(path)
+      else found.push(path)
+    }
+  }
+  walk('')
+  return found.sort()
+}
+const files = treeFiles().flatMap(path => {
+  const stat = lstatSync(join(root, path))
+  return stat.isFile() ? [`${path}\0${sha(readFileSync(join(root, path)))}`] : stat.isSymbolicLink() ? [`${path}\0->${readlinkSync(join(root, path))}`] : []
+})
+const cliVersion = (JSON.parse(readFileSync(join(root, 'node_modules/@anthropic-ai/claude-code/package.json'), 'utf8')) as { version: string }).version
+const toolchain = sha([Bun.version, process.platform, process.arch, cliVersion, ...['package.json', 'bun.lock', '.bun-version', 'scripts/check.ts']
+  .map(path => existsSync(join(root, path)) ? sha(readFileSync(join(root, path))) : '-')].join('\n'))
+const treeKey = sha(files.join('\n'))
+const cacheDir = join(root, '.cache/check-passed')
+function inputsKey(check: string, prefixes?: string[]): string {
+  const chosen = prefixes === undefined ? files : files.filter(entry => prefixes.some(prefix => entry.startsWith(prefix)))
+  return sha([check, toolchain, ...chosen].join('\n'))
+}
 
 function diagnostics(log: string): string {
   try {
@@ -64,32 +105,74 @@ function diagnostics(log: string): string {
   }
 }
 
-async function run(check: string, argv: string[], nativeTests = false): Promise<void> {
+// A failed test's error is printed either above its `(fail)` line (bun test) or indented below it
+// (claude plugin test); keep those blocks instead of the passing tail.
+function failedTests(log: string): string {
+  const lines = log.split('\n')
+  const kept: string[] = []
+  let blockStart = 0
+  lines.forEach((line, index) => {
+    if (!/^\((pass|fail|skip|todo)\)/.test(line)) return
+    if (line.startsWith('(fail)')) {
+      let end = index + 1
+      while (end < lines.length && /^\s/.test(lines[end]!)) end++
+      kept.push(...lines.slice(blockStart, end).filter(text => text.trim() !== ''))
+    }
+    blockStart = index + 1
+    while (blockStart < lines.length && /^\s/.test(lines[blockStart]!)) blockStart++
+  })
+  if (kept.length === 0) return lines.slice(-35).join('\n')
+  return kept.length > 80 ? [...kept.slice(0, 80), `… ${kept.length - 80} more lines in the log`].join('\n') : kept.join('\n')
+}
+
+async function run(check: string, command: string[] | (() => string[]), testRun = false, inputs?: string[]): Promise<void> {
+  const key = inputsKey(check, inputs)
+  const stamp = join(cacheDir, key)
+  if (!fresh && existsSync(stamp)) {
+    const previous = JSON.parse(readFileSync(stamp, 'utf8')) as Result
+    results.push({ check, exitCode: 0, seconds: 0, passed: previous.passed, failed: previous.failed, reused: true })
+    writeFileSync(join(runDir, 'summary.json'), `${JSON.stringify({ tree: treeKey, results }, null, 2)}\n`)
+    return
+  }
   const log = join(runDir, `${check.replaceAll('/', '-')}.log`)
   const fd = openSync(log, 'w')
   const start = performance.now()
   let exitCode: number
   try {
-    const child = Bun.spawn(argv, { cwd: root, env, stdout: fd, stderr: fd })
+    const child = Bun.spawn(typeof command === 'function' ? command() : command, { cwd: root, env, stdout: fd, stderr: fd })
     exitCode = await child.exited
   } finally {
     closeSync(fd)
   }
   const output = readFileSync(log, 'utf8')
-  const counts = nativeTests ? {
+  const counts = testRun ? {
     passed: Number(/^\s*(\d+) pass\s*$/m.exec(output)?.[1] ?? 0),
     failed: Number(/^\s*(\d+) fail\s*$/m.exec(output)?.[1] ?? 0),
   } : {}
-  if (nativeTests && ((counts.passed ?? 0) + (counts.failed ?? 0) === 0 || (counts.failed ?? 0) > 0)) exitCode = 1
+  if (testRun && ((counts.passed ?? 0) + (counts.failed ?? 0) === 0 || (counts.failed ?? 0) > 0)) exitCode = 1
   const result = { check, exitCode, seconds: Math.round((performance.now() - start) / 10) / 100, log: relative(root, log), ...counts }
   results.push(result)
-  writeFileSync(join(runDir, 'summary.json'), `${JSON.stringify(results, null, 2)}\n`)
-  console.log(`${exitCode === 0 ? 'PASS' : 'FAIL'} ${check}${nativeTests ? ` (${counts.passed} pass, ${counts.failed} fail)` : ''} [${result.seconds}s]`)
-  if (exitCode !== 0) console.error(diagnostics(output) || `See ${relative(root, log)}`)
+  writeFileSync(join(runDir, 'summary.json'), `${JSON.stringify({ tree: treeKey, results }, null, 2)}\n`)
+  if (exitCode === 0) {
+    mkdirSync(cacheDir, { recursive: true })
+    writeFileSync(stamp, JSON.stringify(result))
+    return
+  }
+  console.log(`FAIL ${check}${testRun ? ` (${counts.passed} pass, ${counts.failed} fail)` : ''} [${result.seconds}s] log: ${result.log}`)
+  console.log(`${(testRun ? failedTests(output) : diagnostics(output)) || '(no output)'}\n`)
 }
 
 function manifestOf(name: string): Manifest {
   return JSON.parse(readFileSync(join(root, 'mods', name, '.claude-plugin/plugin.json'), 'utf8'))
+}
+
+/** The mod and every mod it depends on, directly or not: what its validate, types and test checks read. */
+function modInputs(name: string, seen = new Set<string>()): string[] {
+  if (!seen.has(name)) {
+    seen.add(name)
+    if (available.includes(name)) for (const dependency of manifestOf(name).dependencies ?? []) modInputs(dependency, seen)
+  }
+  return [...seen].map(mod => `mods/${mod}/`)
 }
 
 /**
@@ -142,6 +225,8 @@ function withDependencyTypes(name: string): string | undefined {
   return staged
 }
 
+const scope = mode === 'all' && requested.length === 0 ? 'full' : 'partial'
+console.log(`Checking ${scope === 'full' ? 'everything' : `${mode} for ${selected.join(', ')}`}${fresh ? ' (--fresh: nothing reused)' : ''}; only failures are printed.`)
 try {
   if (mode === 'all') {
     // A root target validates the marketplace's local sources as well as its manifest.
@@ -150,18 +235,19 @@ try {
     await run('boundaries', [process.execPath, 'run', 'scripts/check-boundaries.ts'])
     await run('tooling-types', [join(root, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'tsconfig.json'])
     await run('site-types', [join(root, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'site/tsconfig.json'])
-    await run('portable', [process.execPath, 'test', './tests/'])
+    await run('portable', [process.execPath, 'test', './tests/'], true)
     await run('site-build', [process.execPath, 'run', 'site/scripts/build.ts'])
   }
   // Sequential execution keeps the existing wall-clock performance gates from
   // competing with other mod suites. Do not retry or relax a failed gate.
   for (const name of selected) {
     if (mode !== 'test') {
-      await run(`validate/${name}`, [cli, 'plugin', 'validate', `mods/${name}`, '--strict', '--json'])
-      const staged = withDependencyTypes(name)
-      if (staged !== undefined) await run(`types/${name}`, [cli, 'plugin', 'validate', staged, '--strict', '--json'])
+      await run(`validate/${name}`, [cli, 'plugin', 'validate', `mods/${name}`, '--strict', '--json'], false, modInputs(name))
+      if (manifestOf(name).dependencies?.length) {
+        await run(`types/${name}`, () => [cli, 'plugin', 'validate', withDependencyTypes(name)!, '--strict', '--json'], false, modInputs(name))
+      }
     }
-    if (mode !== 'validate') await run(`test/${name}`, [cli, 'plugin', 'test', `mods/${name}`], true)
+    if (mode !== 'validate') await run(`test/${name}`, [cli, 'plugin', 'test', `mods/${name}`], true, modInputs(name))
   }
 } finally {
   rmSync(temporary, { recursive: true, force: true })
@@ -170,5 +256,9 @@ try {
   console.log(`Reports: ${relative(root, runDir)}`)
 }
 const failed = results.filter(result => result.exitCode !== 0)
-console.log(`${results.length - failed.length}/${results.length} checks passed`)
+const reused = results.filter(result => result.reused).length
+console.log(`${failed.length === 0 ? 'PASS' : 'FAIL'} ${results.length - failed.length}/${results.length} checks passed` +
+  ` (${results.length - reused} ran, ${reused} reused: inputs unchanged since they passed; tree ${treeKey.slice(0, 12)})`)
+if (failed.length > 0) console.log(`Failed: ${failed.map(result => result.check).join(', ')}`)
+if (scope === 'partial') console.log(`Not a full check: ${mode === 'all' ? '' : `only ${mode}, `}${selected.length} of ${available.length} mods. Run bun run check before calling the work done.`)
 process.exitCode = failed.length === 0 ? 0 : 1
