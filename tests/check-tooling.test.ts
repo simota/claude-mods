@@ -85,7 +85,8 @@ describe('check-boundaries references', () => {
     'tests/fixtures/old.ts': '// mentions scripts/removed.sh from history, kept byte-for-byte\n',
     'tests/history.ts': '// The old record: `git show 6469373:audit/report.md`.\n',
     'mods/a/hooks/x.ts': '// Users run `bun run typecheck` in their own projects. Owner: mods/a/hooks/x.ts\n',
-    '.github/workflows/w.yml': 'jobs:\n  b:\n    steps:\n      - working-directory: site\n        run: bun run scripts/build.ts\n',
+    '.github/workflows/w.yml': 'jobs:\n  b:\n    steps:\n      - working-directory: site\n        run: bun run scripts/build.ts\n      - with:\n          path: site/dist\n',
+    'site/.gitignore': 'dist/\n',
     'site/scripts/build.ts': 'export {}\n',
     'README.md': '[docs](scripts/real.ts) and [site](https://example.com) and [top](#top). Run `bun run check`.\n',
   }
@@ -99,11 +100,13 @@ describe('check-boundaries references', () => {
       ...base,
       'scripts/real.ts': '// See audit/report.md; run bun run verify.\n',
       'README.md': '[gone](docs/gone.md)\n',
+      'site/.gitignore': 'cache/\n',
     })
     expect(check(root).filter(v => v.rule === 'reference').map(v => `${v.file} ${v.detail.split(' ')[0]}`)).toEqual([
       "scripts/real.ts 'audit/report.md'",
       "scripts/real.ts 'bun",
-      'README.md link',
+      "README.md link",
+      ".github/workflows/w.yml 'site/dist'",
     ])
   })
 })

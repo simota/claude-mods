@@ -173,8 +173,15 @@ function references(root: string, sourceTrees: string[]): Violation[] {
   const violations: Violation[] = []
   const manifest = join(root, 'package.json')
   const scripts = new Set(existsSync(manifest) ? Object.keys((JSON.parse(readFileSync(manifest, 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {}) : [])
+  // Build outputs (directories a .gitignore names, like site/dist) are absent from a clean checkout.
+  const outputs = ['', ...walk(root).filter(f => f.endsWith('/.gitignore')).map(f => relative(root, dirname(f)))].flatMap(directory => {
+    const ignore = join(root, directory, '.gitignore')
+    if (!existsSync(ignore)) return []
+    return readFileSync(ignore, 'utf8').split('\n').map(line => line.trim()).filter(line => /^[\w.-]+\/$/.test(line)).map(line => join(directory, line))
+  })
   let bases = ['']
-  const exists = (path: string) => bases.some(base => existsSync(join(root, base, path.replace(/\/$/, ''))))
+  const exists = (path: string) => outputs.some(output => `${path.replace(/\/$/, '')}/`.startsWith(output)) ||
+    bases.some(base => existsSync(join(root, base, path.replace(/\/$/, ''))))
   const scan = (file: string, texts: string[], runs: boolean) => {
     for (const text of texts) {
       for (const [, path] of text.matchAll(REPO_PATH)) {
