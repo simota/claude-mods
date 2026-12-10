@@ -89,6 +89,8 @@ describe('check-boundaries references', () => {
     'site/.gitignore': 'dist/\n',
     'site/scripts/build.ts': 'export {}\n',
     'README.md': '[docs](scripts/real.ts) and [site](https://example.com) and [top](#top). Run `bun run check`.\n',
+    '.genius/decisions/a.md': 'See [b](b.md) and [the readme](../../README.md).\n',
+    '.genius/decisions/b.md': 'b\n',
   }
 
   test('accepts existing paths and scripts, and ignores strings, fixtures and user commands in mods', () => {

@@ -202,7 +202,7 @@ function references(root: string, sourceTrees: string[]): Violation[] {
     const text = readFileSync(join(root, document), 'utf8')
     bases = ['', ...[...text.matchAll(/working-directory:\s*(\S+)/g)].map(m => m[1]!)]
     const links = [...text.matchAll(/\]\((?!https?:|#|mailto:)([^)#\s]+)/g)].map(m => m[1]!)
-    for (const link of links) if (!exists(link.replace(/^\.\//, ''))) violations.push({ file: document, rule: 'reference', detail: `link '${link}' does not exist` })
+    for (const link of links) if (!existsSync(resolve(root, dirname(document), link))) violations.push({ file: document, rule: 'reference', detail: `link '${link}' does not exist` })
     scan(join(root, document), [text], true)
   }
   bases = ['']
