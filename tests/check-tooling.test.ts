@@ -77,6 +77,42 @@ describe('check-boundaries', () => {
   })
 })
 
+describe('check-boundaries references', () => {
+  const base = {
+    'package.json': JSON.stringify({ scripts: { check: 'x' } }),
+    'scripts/real.ts': '// Run with bun run check, or bun run scripts/real.ts; see tests/t.test.ts.\n',
+    'tests/t.test.ts': "// fixtures live in tests/fixtures/\nconst s = 'mods/gone/x.ts and bun run nothing in a string'\n",
+    'tests/fixtures/old.ts': '// mentions scripts/removed.sh from history, kept byte-for-byte\n',
+    'tests/history.ts': '// The old record: `git show 6469373:audit/report.md`.\n',
+    'mods/a/hooks/x.ts': '// Users run `bun run typecheck` in their own projects. Owner: mods/a/hooks/x.ts\n',
+    '.github/workflows/w.yml': 'jobs:\n  b:\n    steps:\n      - working-directory: site\n        run: bun run scripts/build.ts\n      - with:\n          path: site/dist\n',
+    'site/.gitignore': 'dist/\n',
+    'site/scripts/build.ts': 'export {}\n',
+    'README.md': '[docs](scripts/real.ts) and [site](https://example.com) and [top](#top). Run `bun run check`.\n',
+    '.genius/decisions/a.md': 'See [b](b.md) and [the readme](../../README.md).\n',
+    '.genius/decisions/b.md': 'b\n',
+  }
+
+  test('accepts existing paths and scripts, and ignores strings, fixtures and user commands in mods', () => {
+    expect(check(tree('references-ok', base)).filter(v => v.rule === 'reference')).toEqual([])
+  })
+
+  test('flags a missing path, link or bun run target', () => {
+    const root = tree('references-broken', {
+      ...base,
+      'scripts/real.ts': '// See audit/report.md; run bun run verify.\n',
+      'README.md': '[gone](docs/gone.md)\n',
+      'site/.gitignore': 'cache/\n',
+    })
+    expect(check(root).filter(v => v.rule === 'reference').map(v => `${v.file} ${v.detail.split(' ')[0]}`)).toEqual([
+      "scripts/real.ts 'audit/report.md'",
+      "scripts/real.ts 'bun",
+      "README.md link",
+      ".github/workflows/w.yml 'site/dist'",
+    ])
+  })
+})
+
 describe('check-copies', () => {
   const files = readFileSync(join(repo, 'scripts/check-copies.sh'), 'utf8').match(/mods\/[\w-]+\/(?:hooks|tests)\/[\w.-]+\.ts/g) ?? []
   const copy = (name: string) => {
@@ -130,7 +166,9 @@ describe('check.ts', () => {
   test('a dependency contract change that breaks a consumer fails its types check', () => {
     const root = staged('dependency-types', ['handoff', 'todo-agent', 'side-effect-ledger', 'done-gate', 'kachi'])
     const passing = run([process.execPath, 'scripts/check.ts', 'validate', 'handoff'], root)
-    expect(passing.output).toContain('PASS types/handoff')
+    const report = /Reports: (\S+)/.exec(passing.output)![1]!
+    const summary = JSON.parse(readFileSync(join(root, report, 'summary.json'), 'utf8')) as { results: { check: string; exitCode: number; reused?: true }[] }
+    expect(summary.results.find(result => result.check === 'types/handoff')).toMatchObject({ exitCode: 0 })
     expect(passing.exitCode).toBe(0)
     const contract = join(root, 'mods/done-gate/types/index.d.ts')
     writeFileSync(contract, readFileSync(contract, 'utf8').replace('isFlagged: boolean', 'isFlagged: string'))
@@ -139,4 +177,66 @@ describe('check.ts', () => {
     expect(failing.output).toContain('FAIL types/handoff')
     expect(failing.output).toContain('TS2322')
   }, 120_000)
+
+  test('reuses a pass only while its inputs are unchanged, never a failure, and --fresh reruns it', () => {
+    const root = staged('reuse', ['token-lens', 'zukan'])
+    const check = (...argv: string[]) => run([process.execPath, 'scripts/check.ts', 'test', ...argv], root)
+    expect(check('token-lens', 'zukan').output).toContain('(2 ran, 0 reused')
+    const again = check('token-lens', 'zukan')
+    expect(again.exitCode).toBe(0)
+    expect(again.output).toContain('(0 ran, 2 reused')
+    expect(check('--fresh', 'token-lens').output).toContain('(1 ran, 0 reused')
+
+    const suite = join(root, 'mods/token-lens/tests/token-lens.test.ts')
+    const original = readFileSync(suite, 'utf8')
+    writeFileSync(suite, original.replace(/expect\(/, 'expect(1).toBe(2); expect('))
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const failing = check('token-lens', 'zukan')
+      expect(failing.exitCode).toBe(1)
+      expect(failing.output).toContain('(1 ran, 1 reused')
+      expect(failing.output).toContain('FAIL test/token-lens (4 pass, 1 fail)')
+      expect(failing.output).toContain('Expected: 2')
+      expect(failing.output).toContain('Received: 1')
+      expect(failing.output).toContain('Failed: test/token-lens')
+    }
+    writeFileSync(suite, original)
+    expect(check('token-lens').output).toContain('(0 ran, 1 reused')
+  }, 120_000)
+
+  test('a failure takes back an earlier pass of the same inputs, and a set environment override is never reused', () => {
+    const root = staged('reuse-flip', ['token-lens'])
+    const suite = join(root, 'mods/token-lens/tests/token-lens.test.ts')
+    // The same bytes pass until a moment and fail after it: a gate that turns red with no input changed.
+    const flipAt = Date.now() + 6000
+    writeFileSync(suite, `${readFileSync(suite, 'utf8')}\ntest('flip', () => expect(Date.now()).toBeLessThan(${flipAt}))\n// reads process.env.CHECK_TOOLING_OVERRIDE\n`)
+    const check = (extra: string[] = [], env: Record<string, string> = {}) => {
+      const result = Bun.spawnSync([process.execPath, 'scripts/check.ts', 'test', ...extra, 'token-lens'], { cwd: root, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, ...env } })
+      return `${result.stdout.toString()}${result.stderr.toString()}`
+    }
+    expect(check()).toContain('PASS 1/1 checks passed (1 ran, 0 reused')
+    expect(check([], { CHECK_TOOLING_OVERRIDE: '/elsewhere' })).toContain('PASS 1/1 checks passed (1 ran, 0 reused')
+    expect(check()).toContain('PASS 1/1 checks passed (0 ran, 1 reused')
+    Bun.sleepSync(Math.max(0, flipAt - Date.now() + 100))
+    expect(check(['--fresh'])).toContain('FAIL 0/1')
+    expect(check()).toContain('FAIL 0/1 checks passed (1 ran, 0 reused')
+  }, 120_000)
+
+  test('a changed dependency or a new untracked file reruns the checks that read it', () => {
+    const root = staged('reuse-git', ['handoff', 'todo-agent', 'side-effect-ledger', 'done-gate', 'kachi'])
+    expect(run(['git', 'init', '-q'], root).exitCode).toBe(0)
+    const validate = () => run([process.execPath, 'scripts/check.ts', 'validate', 'handoff', 'kachi'], root)
+    expect(validate().output).toContain('(3 ran, 0 reused')
+    expect(validate().output).toContain('(0 ran, 3 reused')
+    writeFileSync(join(root, 'mods/kachi/hooks/extra.ts'), 'export const extra = 1\n')
+    expect(validate().output).toContain('(3 ran, 0 reused')
+    writeFileSync(join(root, 'mods/handoff/hooks/extra.ts'), 'export const extra = 1\n')
+    expect(validate().output).toContain('(2 ran, 1 reused')
+  }, 120_000)
+
+  test('says when a run is not the full check', () => {
+    const root = staged('scope', ['token-lens'])
+    const result = run([process.execPath, 'scripts/check.ts', 'validate', 'token-lens'], root)
+    expect(result.exitCode).toBe(0)
+    expect(result.output).toContain('Not a full check: only validate, 1 of 1 mods.')
+  }, 60_000)
 })

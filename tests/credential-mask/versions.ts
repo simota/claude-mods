@@ -1,6 +1,6 @@
 // Every version of the credential masker the repository shipped, loadable side by side.
 //
-// v0..v6 are tests/fixtures/mask-history (rebuilt from git by audit/credential-mask/extract-history.sh,
+// v0..v6 are tests/fixtures/mask-history (rebuilt from git by tests/credential-mask/extract-history.sh,
 // checked against MANIFEST below); v7 is the masker as it stands (mods/zukan/hooks/mask.ts, the owner
 // of every copy). Versions before c716291 export only exampleOf, which also cuts the text to a line;
 // for them the cut is lifted (EXAMPLE_CHARS = Infinity) so a property sees the whole masked text.

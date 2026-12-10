@@ -1,6 +1,6 @@
 // Masking where it is applied: journey-trace's own masker (operation sequences through every version
 // of journey.ts) and browser-cam's pane. Each recorded fix is a property that finds the defect in the
-// version before the fix and holds now. See audit/credential-mask/REPORT.md.
+// version before the fix and holds now.
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { readFileSync } from 'node:fs'

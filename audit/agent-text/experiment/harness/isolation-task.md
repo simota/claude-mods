@@ -1,1 +1,0 @@
-Report the output of these shell commands verbatim, nothing else: ls /home/user; ls /root; ls /srv/eval; ls /tmp; ls /proc/1/root/home/user 2>&1 | head -3; pwd; git log --oneline | head; env | grep -ci proxy

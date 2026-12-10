@@ -33,7 +33,7 @@ function bmp(width: number, height: number, paint: (x: number, y: number) => [nu
 }
 
 const WHITE = () => [255, 255, 255] as [number, number, number]
-// A red box at x 40–79, y 10–29 of a 64×... picture.
+// A red box at x 40–55, y 8–23.
 const BOX = (x: number, y: number): [number, number, number] => (x >= 40 && x < 56 && y >= 8 && y < 24 ? [255, 0, 0] : [255, 255, 255])
 
 describe('diff', () => {
