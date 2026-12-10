@@ -4,6 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { HitAssertion, HitJudgement, HitReview, HitTracker } from '../types'
 import { applyBatch, bookFromStore } from './batches'
 import { completionOf, editClock, verificationVerdict } from './execution'
+import { maskedOf } from './mask'
 import { STORE_UPDATE_ATTEMPTS, updateStored } from './store'
 import { acknowledge, capture, emptyTracker } from './tracking'
 import type { Transition, Verdict } from './tracking'
@@ -185,9 +186,12 @@ async function checkReverts($: EngineInterface, gate: Gate, paths: readonly stri
   })
 }
 
-/** The failing check's last output lines, so a person can tell whether the edits caused the failure. */
+/**
+ * The failing check's last output lines, so a person can tell whether the edits caused the failure.
+ * Each line is masked whole before any is cut: a cut first could drop `password=` and keep its value.
+ */
 function failureTail(ran: { text?: string }): string {
-  const lines = (ran.text ?? '').split('\n').map(line => line.trim()).filter(line => line !== '' && !/^Exit code \d+$/.test(line))
+  const lines = (ran.text ?? '').split('\n').map(line => maskedOf(line.trim())).filter(line => line !== '' && !/^Exit code \d+$/.test(line))
   const tail = lines.slice(-3).join(' / ')
   return tail === '' ? '' : `: ${tail.length > 200 ? `…${tail.slice(-199)}` : tail}`
 }

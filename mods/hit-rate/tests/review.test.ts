@@ -315,6 +315,20 @@ describe('hit-rate review', () => {
     expect(reviewIn(w).items[0]?.judgement).toBe('disagree')
   })
 
+  test('a credential in a failing check\'s output is masked before the tail is cut, so a cut never leaves its value bare', ON, async ($, on) => {
+    const w = world(on)
+    await $.session.start(START)
+    w.isFlagged = true
+    await $.prompt.submit({ text: 'go', origin: { kind: 'composer' }, wait: false })
+    const secret = 'S3cr3tVa1ue' + 'Q'.repeat(20)
+    w.isError = true
+    w.text = `Exit code 1\npassword=${secret} ${'diagnostic '.repeat(15)}`
+    await $.tool.call({ tool: 'Bash', command: 'bun test' })
+    const [one] = logFromStore(w.values.verdicts).entries
+    expect(one?.verdict).toBe('tp')
+    expect(one?.evidence).not.toContain(secret.slice(0, 12))
+  })
+
   test('a log write that fails leaves the verdict pending: counted once in the table, logged once on the retry', ON, async ($, on) => {
     const w = world(on)
     await $.session.start(START)
