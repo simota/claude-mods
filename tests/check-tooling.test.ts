@@ -83,6 +83,7 @@ describe('check-boundaries references', () => {
     'scripts/real.ts': '// Run with bun run check, or bun run scripts/real.ts; see tests/t.test.ts.\n',
     'tests/t.test.ts': "// fixtures live in tests/fixtures/\nconst s = 'mods/gone/x.ts and bun run nothing in a string'\n",
     'tests/fixtures/old.ts': '// mentions scripts/removed.sh from history, kept byte-for-byte\n',
+    'tests/history.ts': '// The old record: `git show 6469373:audit/report.md`.\n',
     'mods/a/hooks/x.ts': '// Users run `bun run typecheck` in their own projects. Owner: mods/a/hooks/x.ts\n',
     '.github/workflows/w.yml': 'jobs:\n  b:\n    steps:\n      - working-directory: site\n        run: bun run scripts/build.ts\n',
     'site/scripts/build.ts': 'export {}\n',

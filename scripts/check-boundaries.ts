@@ -165,7 +165,7 @@ export function check(root: string): Violation[] {
   return violations
 }
 
-const REPO_PATH = /(?<![\w./@~-])((?:mods|tests|scripts|site|audit|\.genius|\.github)\/[\w.@/-]*[\w/])/g
+const REPO_PATH = /(?<![\w./@~:-])((?:mods|tests|scripts|site|audit|\.genius|\.github)\/[\w.@/-]*[\w/])/g
 const BUN_RUN = /\bbun run ([\w:./-]+)/g
 
 /** Repository paths and `bun run` targets named in comments, Markdown and workflows that do not exist. */
