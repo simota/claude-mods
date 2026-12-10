@@ -242,7 +242,7 @@ export const MODS: readonly ModEntry[] = [
     name: 'hit-rate',
     category: 'loop',
     tagline: '各検出modの発見をその後のセッション結果から当たり/外れ判定し、ルール別的中率を記録',
-    detail: '追加のLLM呼び出しゼロで TP/FP を計測（既定オフ・要有効化）。判定20件以上で的中率 0.5 未満のルールを loopback から自動ミュートします。',
+    detail: '追加のLLM呼び出しゼロで TP/FP を計測（既定オフ・要有効化）。判定20件以上で的中率 0.5 未満のルールを loopback から自動ミュートします。`/hit-rate review` で記録済みの判定を根拠つきで20件無作為抽出し、手で当否を付けられます。',
     surface: 'コマンド `/hit-rate`',
     command: '/hit-rate',
     defaultState: '既定オフ',

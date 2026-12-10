@@ -7,6 +7,8 @@ export type HitVerdict = {
   verdict: HitVerdictKind
   /** The outcome that decided it, in a few words. */
   why: string
+  /** What the finding and its outcome were (the command, the lines, the quote), for a person to judge the verdict by hand. */
+  evidence?: string
   at: number
 }
 
@@ -34,7 +36,12 @@ export type HitAssertion = {
 }
 
 /** The rules self-audit flagged on its latest audited reply, waiting for the next audited reply. */
-export type HitAudit = { turnId: string; rules: string[] }
+export type HitAudit = {
+  turnId: string
+  rules: string[]
+  /** Per rule, the quote and reason self-audit gave, kept as evidence for the verdict. Absent on audits held by 0.1.x. */
+  quotes?: Record<string, string>
+}
 
 /** A recalled zukan fix waiting for the error to be got past. */
 export type HitRecall = { key: string; failed: string; suggested: string; openedAt: number }
@@ -58,6 +65,42 @@ export type HitBatch = {
   sessionId: string
   sequence: number
   verdicts: HitVerdict[]
+  /** The repository (or cwd) the session ran in. Absent on batches queued by 0.1.x. */
+  repo?: string
+}
+
+/** One decided (tp or fp) verdict kept across sessions, masked and clipped, for the hand review. */
+export type HitLogEntry = {
+  /** `<sessionId>:<batch sequence>:<index>`: a retried batch is not logged twice. */
+  id: string
+  rule: string
+  verdict: 'tp' | 'fp'
+  why: string
+  evidence: string
+  at: number
+  sessionId: string
+  repo: string
+}
+
+export type HitLog = { version: 1; entries: HitLogEntry[] }
+
+/** A person's judgement of one sampled verdict: the mod's verdict was right (agree) or wrong (disagree). */
+export type HitJudgement = 'agree' | 'disagree'
+
+export type HitReviewItem = HitLogEntry & { judgement?: HitJudgement; judgedAt?: number }
+
+/** A finished or abandoned draw: what the decision record's refute_by (b) reads. */
+export type HitReviewResult = { drawnAt: number; size: number; judged: number; disagree: number; closedAt: number }
+
+/** The current random sample under hand review, and the results of earlier ones. */
+export type HitReview = {
+  version: 1
+  /** When the current sample was drawn (also its seed); 0 when none has been drawn. */
+  drawnAt: number
+  /** Decided verdicts in the log when the sample was drawn. */
+  population: number
+  items: HitReviewItem[]
+  history: HitReviewResult[]
 }
 
 export type HitTracker = {
@@ -85,6 +128,8 @@ declare module 'claude-code' {
       turn: number
       /** The latest verdicts of this session, newest last. */
       last: HitVerdict[]
+      /** Mirror of the stored hand review, for its pane. */
+      review: HitReview
       /** Owns observations and their outbox atomically; the fields above remain public mirrors. */
       tracker: HitTracker
     }

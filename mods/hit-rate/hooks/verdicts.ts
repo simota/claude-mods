@@ -27,19 +27,29 @@ type AuditViolations = readonly PluginState['self-audit']['violations'][number][
  */
 export function auditStep(held: HitAudit | null, latest: AuditLatest, violations: AuditViolations): { verdicts: Verdict[]; audit: HitAudit | null } {
   if (latest?.status !== 'audited' || latest.turnId === held?.turnId) return { verdicts: [], audit: held }
-  const now = [...new Set((violations ?? []).map(v => ruleId(v.rule)))]
-  const verdicts: Verdict[] = (held?.rules ?? []).map(rule =>
-    now.includes(rule)
-      ? { rule: `self-audit:${rule}`, verdict: 'fp', why: '次に監査された返信でも同じ違反' }
-      : { rule: `self-audit:${rule}`, verdict: 'tp', why: '次に監査された返信で違反が消えた' },
-  )
-  return { verdicts, audit: { turnId: latest.turnId, rules: now } }
+  const quotes: Record<string, string> = {}
+  for (const v of violations ?? []) {
+    const id = ruleId(v.rule)
+    if (!Object.hasOwn(quotes, id)) quotes[id] = `「${v.quote}」（${v.why}）`
+  }
+  const now = Object.keys(quotes)
+  const verdicts: Verdict[] = (held?.rules ?? []).map(rule => {
+    const before = held?.quotes?.[rule]
+    const flagged = before === undefined ? `${rule} の指摘` : `${rule} の指摘: ${before}`
+    return now.includes(rule)
+      ? { rule: `self-audit:${rule}`, verdict: 'fp', why: '次に監査された返信でも同じ違反', evidence: `${flagged} → 次の返信でも: ${quotes[rule]}` }
+      : { rule: `self-audit:${rule}`, verdict: 'tp', why: '次に監査された返信で違反が消えた', evidence: `${flagged} → 次の返信ではこのルールの違反なし` }
+  })
+  return { verdicts, audit: { turnId: latest.turnId, rules: now, quotes } }
 }
 
 // ---- zukan --------------------------------------------------------------------------------
 
 type ZukanPending = Readonly<Record<string, PluginState['zukan']['pending'][string]>> | undefined
 type ZukanEntries = readonly PluginState['zukan']['entries'][number][] | undefined
+
+const recallEvidence = (held: HitRecall, passed: string): string =>
+  `失敗: ${held.failed} · zukan が示した解決: ${held.suggested} · 実際に通したコマンド: ${passed}`
 
 /**
  * A pending error whose entry has a recorded fix is a recall: zukan told Claude that fix. Once
@@ -65,8 +75,8 @@ export function recallStep(
     if (fix !== undefined && fix.at >= held.openedAt) {
       verdicts.push(
         fix.command === held.suggested
-          ? { rule: 'zukan:recall', verdict: 'tp', why: `前回の解決方法 \`${held.suggested}\` で解決` }
-          : { rule: 'zukan:recall', verdict: 'fp', why: `別のコマンド \`${fix.command}\` で解決` },
+          ? { rule: 'zukan:recall', verdict: 'tp', why: `前回の解決方法 \`${held.suggested}\` で解決`, evidence: recallEvidence(held, fix.command) }
+          : { rule: 'zukan:recall', verdict: 'fp', why: `別のコマンド \`${fix.command}\` で解決`, evidence: recallEvidence(held, fix.command) },
       )
     } else {
       verdicts.push({ rule: 'zukan:recall', verdict: 'unknown', why: '解決されないまま終わった' })
@@ -148,6 +158,13 @@ export function withoutRules(one: HitAssertion, rules: readonly string[]): HitAs
   const left = one.rules.filter(rule => !rules.includes(rule))
   if (left.length === 0) return null
   return { ...one, rules: left, marks: one.marks.filter(mark => !rules.includes(mark.rule)) }
+}
+
+/** One rule's findings in an entry, as evidence: the file and each line before and after the weakening. */
+export function guardEvidence(one: HitAssertion, rule: string): string {
+  const lines = one.marks.filter(mark => mark.rule === rule)
+    .map(mark => `前: ${mark.before?.line ?? '（なし）'} → 後: ${mark.after?.line ?? '（なし）'}`)
+  return [one.path, ...lines].join(' · ')
 }
 
 export const guardRules = (findings: readonly GuardFinding[]): string[] => [...new Set(findings.map(guardRule))]

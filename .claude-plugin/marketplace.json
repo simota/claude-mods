@@ -123,7 +123,7 @@
     {
       "name": "hit-rate",
       "source": "./mods/hit-rate",
-      "description": "Gives each finding of done-gate, assertion-guard, self-audit and zukan a later verdict from what the session did next (a failing check, a reverted edit, a rule not repeated, a recalled fix reused), keeps each rule's precision across sessions, and names the rules loopback stops feeding; /hit-rate; off by default"
+      "description": "Gives each finding of done-gate, assertion-guard, self-audit and zukan a later verdict from what the session did next (a failing check, a reverted edit, a rule not repeated, a recalled fix reused), keeps each rule's precision across sessions, and names the rules loopback stops feeding; /hit-rate review samples 20 logged verdicts with their evidence for a hand check; off by default"
     },
     {
       "name": "kachi",

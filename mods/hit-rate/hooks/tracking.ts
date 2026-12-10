@@ -18,11 +18,12 @@ export function capture(
   sessionId: string,
   at: number,
   decide: (holdings: HitHoldings) => Transition,
+  repo?: string,
 ): HitTracker {
   const step = decide(tracker.holdings)
   if (step.verdicts.length === 0) return { ...tracker, holdings: step.holdings }
   const sequence = tracker.nextBatch + 1
-  const batch: HitBatch = { sessionId, sequence, verdicts: step.verdicts.map(v => ({ ...v, at })) }
+  const batch: HitBatch = { sessionId, sequence, verdicts: step.verdicts.map(v => ({ ...v, at })), ...(repo === undefined ? {} : { repo }) }
   return { ...tracker, holdings: step.holdings, nextBatch: sequence, pending: [...tracker.pending, batch] }
 }
 
