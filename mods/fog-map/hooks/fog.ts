@@ -9,7 +9,6 @@ const READERS = new Set(['cat', 'sed', 'head', 'tail', 'less', 'more', 'bat', 'n
 
 export const blank = (at: number): FogFile => ({ reads: 0, edits: 0, added: 0, removed: 0, errors: 0, isNew: false, at })
 
-/** A path as the repository names it, or undefined when it lies outside. */
 // Trailing slashes off, by a loop: `/\/+$/` tries from every slash of a long run.
 function trimSlashes(path: string): string {
   let end = path.length
@@ -20,6 +19,7 @@ function trimSlashes(path: string): string {
 // No path is longer: a `cd` past it is not followed, so a chain of them is not read on forever.
 const PATH_MAX = 4096
 
+/** A path as the repository names it, or undefined when it lies outside. */
 export function inRepo(path: string, root: string, cwd: string): string | undefined {
   const full = path.startsWith('/') ? path : `${trimSlashes(cwd)}/${path}`
   const parts: string[] = []

@@ -1,6 +1,6 @@
 // Invariants the masker never wrote down, each proved (over a model), checked (bounded, exhaustive or
 // property-based with a fixed seed) or recorded with its counterexample. The evidence class of each
-// is in audit/credential-mask/REPORT.md; a check here never stands in for a proof it is not.
+// is in its test name; a check here never stands in for a proof it is not.
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 

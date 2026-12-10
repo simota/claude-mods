@@ -1,6 +1,6 @@
 // Every credential-masker defect the history records as fixed, each raised from the commit's own
 // repro to a property over the defect's whole input class. Population, sources and verdicts:
-// audit/credential-mask/REPORT.md.
+// `git show 6469373:audit/credential-mask/REPORT.md`.
 //
 // fixedIn is the version that fixed it (versions.ts: v1 8c4db4d … v6 4ef2ec7, v7 this change), so
 // v(fixedIn-1) is the code that had the defect. `examples` are the commit's own repro inputs with the

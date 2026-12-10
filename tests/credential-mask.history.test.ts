@@ -1,6 +1,6 @@
 // Each recorded masker defect, as a property: it finds the defect in the version that had it and
 // holds now. The versions are the shipped code (tests/fixtures/mask-history, checked against git
-// by its MANIFEST); see audit/credential-mask/REPORT.md for the population and how it was found.
+// by its MANIFEST); history.ts says where the population came from.
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
