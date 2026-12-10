@@ -203,6 +203,24 @@ describe('check.ts', () => {
     expect(check('token-lens').output).toContain('(0 ran, 1 reused')
   }, 120_000)
 
+  test('a failure takes back an earlier pass of the same inputs, and a set environment override is never reused', () => {
+    const root = staged('reuse-flip', ['token-lens'])
+    const suite = join(root, 'mods/token-lens/tests/token-lens.test.ts')
+    // The same bytes pass until a moment and fail after it: a gate that turns red with no input changed.
+    const flipAt = Date.now() + 6000
+    writeFileSync(suite, `${readFileSync(suite, 'utf8')}\ntest('flip', () => expect(Date.now()).toBeLessThan(${flipAt}))\n// reads process.env.CHECK_TOOLING_OVERRIDE\n`)
+    const check = (extra: string[] = [], env: Record<string, string> = {}) => {
+      const result = Bun.spawnSync([process.execPath, 'scripts/check.ts', 'test', ...extra, 'token-lens'], { cwd: root, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, ...env } })
+      return `${result.stdout.toString()}${result.stderr.toString()}`
+    }
+    expect(check()).toContain('PASS 1/1 checks passed (1 ran, 0 reused')
+    expect(check([], { CHECK_TOOLING_OVERRIDE: '/elsewhere' })).toContain('PASS 1/1 checks passed (1 ran, 0 reused')
+    expect(check()).toContain('PASS 1/1 checks passed (0 ran, 1 reused')
+    Bun.sleepSync(Math.max(0, flipAt - Date.now() + 100))
+    expect(check(['--fresh'])).toContain('FAIL 0/1')
+    expect(check()).toContain('FAIL 0/1 checks passed (1 ran, 0 reused')
+  }, 120_000)
+
   test('a changed dependency or a new untracked file reruns the checks that read it', () => {
     const root = staged('reuse-git', ['handoff', 'todo-agent', 'side-effect-ledger', 'done-gate', 'kachi'])
     expect(run(['git', 'init', '-q'], root).exitCode).toBe(0)

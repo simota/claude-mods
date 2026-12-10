@@ -90,9 +90,21 @@ const toolchain = sha([Bun.version, process.platform, process.arch, cliVersion, 
   .map(path => existsSync(join(root, path)) ? sha(readFileSync(join(root, path))) : '-')].join('\n'))
 const treeKey = sha(files.join('\n'))
 const cacheDir = join(root, '.cache/check-passed')
+function chosenFiles(prefixes?: string[]): string[] {
+  return prefixes === undefined ? files : files.filter(entry => prefixes.some(prefix => entry.startsWith(prefix)))
+}
 function inputsKey(check: string, prefixes?: string[]): string {
-  const chosen = prefixes === undefined ? files : files.filter(entry => prefixes.some(prefix => entry.startsWith(prefix)))
-  return sha([check, toolchain, ...chosen].join('\n'))
+  return sha([check, toolchain, ...chosenFiles(prefixes)].join('\n'))
+}
+/** Environment variables the check's input files read that are set: their values can point outside the tree, so the check is not reused. */
+function setEnvironment(prefixes?: string[]): string[] {
+  const names = new Set<string>()
+  for (const entry of chosenFiles(prefixes)) {
+    const path = entry.slice(0, entry.indexOf('\0'))
+    if (!/\.(ts|tsx|js|mjs|cjs|sh)$/.test(path)) continue
+    for (const [, name] of readFileSync(join(root, path), 'utf8').matchAll(/\b(?:process\.env|Bun\.env)\.([A-Z_][A-Z0-9_]*)/g)) names.add(name!)
+  }
+  return [...names].filter(name => (process.env[name] ?? '') !== '').sort()
 }
 
 function diagnostics(log: string): string {
@@ -128,7 +140,8 @@ function failedTests(log: string): string {
 async function run(check: string, command: string[] | (() => string[]), testRun = false, inputs?: string[]): Promise<void> {
   const key = inputsKey(check, inputs)
   const stamp = join(cacheDir, key)
-  if (!fresh && existsSync(stamp)) {
+  const overrides = setEnvironment(inputs)
+  if (!fresh && overrides.length === 0 && existsSync(stamp)) {
     const previous = JSON.parse(readFileSync(stamp, 'utf8')) as Result
     results.push({ check, exitCode: 0, seconds: 0, passed: previous.passed, failed: previous.failed, reused: true })
     writeFileSync(join(runDir, 'summary.json'), `${JSON.stringify({ tree: treeKey, results }, null, 2)}\n`)
@@ -154,10 +167,14 @@ async function run(check: string, command: string[] | (() => string[]), testRun 
   results.push(result)
   writeFileSync(join(runDir, 'summary.json'), `${JSON.stringify({ tree: treeKey, results }, null, 2)}\n`)
   if (exitCode === 0) {
-    mkdirSync(cacheDir, { recursive: true })
-    writeFileSync(stamp, JSON.stringify(result))
+    if (overrides.length === 0) {
+      mkdirSync(cacheDir, { recursive: true })
+      writeFileSync(stamp, JSON.stringify(result))
+    }
     return
   }
+  // A failure with the same inputs takes back an earlier pass, so the next run checks again.
+  rmSync(stamp, { force: true })
   console.log(`FAIL ${check}${testRun ? ` (${counts.passed} pass, ${counts.failed} fail)` : ''} [${result.seconds}s] log: ${result.log}`)
   console.log(`${(testRun ? failedTests(output) : diagnostics(output)) || '(no output)'}\n`)
 }
