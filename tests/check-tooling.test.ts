@@ -77,6 +77,36 @@ describe('check-boundaries', () => {
   })
 })
 
+describe('check-boundaries references', () => {
+  const base = {
+    'package.json': JSON.stringify({ scripts: { check: 'x' } }),
+    'scripts/real.ts': '// Run with bun run check, or bun run scripts/real.ts; see tests/t.test.ts.\n',
+    'tests/t.test.ts': "// fixtures live in tests/fixtures/\nconst s = 'mods/gone/x.ts and bun run nothing in a string'\n",
+    'tests/fixtures/old.ts': '// mentions scripts/removed.sh from history, kept byte-for-byte\n',
+    'mods/a/hooks/x.ts': '// Users run `bun run typecheck` in their own projects. Owner: mods/a/hooks/x.ts\n',
+    '.github/workflows/w.yml': 'jobs:\n  b:\n    steps:\n      - working-directory: site\n        run: bun run scripts/build.ts\n',
+    'site/scripts/build.ts': 'export {}\n',
+    'README.md': '[docs](scripts/real.ts) and [site](https://example.com) and [top](#top). Run `bun run check`.\n',
+  }
+
+  test('accepts existing paths and scripts, and ignores strings, fixtures and user commands in mods', () => {
+    expect(check(tree('references-ok', base)).filter(v => v.rule === 'reference')).toEqual([])
+  })
+
+  test('flags a missing path, link or bun run target', () => {
+    const root = tree('references-broken', {
+      ...base,
+      'scripts/real.ts': '// See audit/report.md; run bun run verify.\n',
+      'README.md': '[gone](docs/gone.md)\n',
+    })
+    expect(check(root).filter(v => v.rule === 'reference').map(v => `${v.file} ${v.detail.split(' ')[0]}`)).toEqual([
+      "scripts/real.ts 'audit/report.md'",
+      "scripts/real.ts 'bun",
+      'README.md link',
+    ])
+  })
+})
+
 describe('check-copies', () => {
   const files = readFileSync(join(repo, 'scripts/check-copies.sh'), 'utf8').match(/mods\/[\w-]+\/(?:hooks|tests)\/[\w.-]+\.ts/g) ?? []
   const copy = (name: string) => {

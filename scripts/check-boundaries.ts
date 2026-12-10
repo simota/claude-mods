@@ -4,11 +4,12 @@
 // 2. No test or type check is switched off: no .skip/.only/.todo/.skipIf/.failing calls, xit/xdescribe,
 //    or @ts-ignore/@ts-nocheck/@ts-expect-error directives in mods, tests, scripts or the site.
 // 3. Each shipped agy agent definition grants only read-only tools.
+// 4. What comments, Markdown and workflows point to exists: repository paths, and `bun run` scripts.
 // Usage: bun run scripts/check-boundaries.ts [root]
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 
-export type Violation = { file: string; rule: 'mod-import' | 'disabled-check' | 'agent-tools'; detail: string }
+export type Violation = { file: string; rule: 'mod-import' | 'disabled-check' | 'agent-tools' | 'reference'; detail: string }
 
 const SDK = new Set(['claude-code', 'claude-code/testing'])
 const READ_ONLY_AGY_TOOLS = new Set(['read_file', 'list_dir', 'grep_search', 'find_by_name', 'finish'])
@@ -160,6 +161,44 @@ export function check(root: string): Violation[] {
       if (hit) violations.push({ file: relative(root, file), rule: 'disabled-check', detail: `'${hit[0]}' suppresses a type error; fix the type instead` })
     }
   }
+  violations.push(...references(root, sourceTrees))
+  return violations
+}
+
+const REPO_PATH = /(?<![\w./@~-])((?:mods|tests|scripts|site|audit|\.genius|\.github)\/[\w.@/-]*[\w/])/g
+const BUN_RUN = /\bbun run ([\w:./-]+)/g
+
+/** Repository paths and `bun run` targets named in comments, Markdown and workflows that do not exist. */
+function references(root: string, sourceTrees: string[]): Violation[] {
+  const violations: Violation[] = []
+  const manifest = join(root, 'package.json')
+  const scripts = new Set(existsSync(manifest) ? Object.keys((JSON.parse(readFileSync(manifest, 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {}) : [])
+  let bases = ['']
+  const exists = (path: string) => bases.some(base => existsSync(join(root, base, path.replace(/\/$/, ''))))
+  const scan = (file: string, texts: string[], runs: boolean) => {
+    for (const text of texts) {
+      for (const [, path] of text.matchAll(REPO_PATH)) {
+        if (!exists(path!)) violations.push({ file: relative(root, file), rule: 'reference', detail: `'${path}' does not exist; point to what replaced it or drop the reference` })
+      }
+      if (!runs) continue
+      for (const [, target] of text.matchAll(BUN_RUN)) {
+        if (!scripts.has(target!) && !exists(target!)) violations.push({ file: relative(root, file), rule: 'reference', detail: `'bun run ${target}' is neither a package.json script nor a file` })
+      }
+    }
+  }
+  for (const file of sourceTrees.flatMap(walk).filter(f => SOURCE.test(f) && !relative(root, f).startsWith('tests/fixtures/'))) {
+    const relativePath = relative(root, file)
+    scan(file, lex(readFileSync(file, 'utf8')).comments, !relativePath.startsWith('mods/'))
+  }
+  const documents = ['README.md', 'README.ja.md', ...walk(join(root, '.genius')).map(f => relative(root, f)), ...walk(join(root, '.github')).map(f => relative(root, f))]
+  for (const document of documents.filter(d => /\.(md|ya?ml)$/.test(d) && existsSync(join(root, d)))) {
+    const text = readFileSync(join(root, document), 'utf8')
+    bases = ['', ...[...text.matchAll(/working-directory:\s*(\S+)/g)].map(m => m[1]!)]
+    const links = [...text.matchAll(/\]\((?!https?:|#|mailto:)([^)#\s]+)/g)].map(m => m[1]!)
+    for (const link of links) if (!exists(link.replace(/^\.\//, ''))) violations.push({ file: document, rule: 'reference', detail: `link '${link}' does not exist` })
+    scan(join(root, document), [text], true)
+  }
+  bases = ['']
   return violations
 }
 
