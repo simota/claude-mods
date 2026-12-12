@@ -229,7 +229,7 @@ claude plugin install kachi --marketplace simota/claude-mods</code></pre>
     </div>
     <div class="container footer-bottom">
       <span>MIT License · © simota</span>
-      <span>Verified with: <code>claude plugin validate</code> · <code>claude plugin test</code> · <code>scripts/check-copies.sh</code></span>
+      <span>Verified with: <code>claude plugin validate</code> · <code>claude plugin test</code> · <code>scripts/copies.ts</code></span>
     </div>
   </footer>
 

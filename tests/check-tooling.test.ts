@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 import { check, importsOf } from '../scripts/check-boundaries'
+import { GROUPS, checkCopies, syncCopies } from '../scripts/copies'
 
 const repo = resolve(import.meta.dir, '..')
 const scratch = mkdtempSync(join(tmpdir(), 'claude-mods-tooling-'))
@@ -113,32 +114,61 @@ describe('check-boundaries references', () => {
   })
 })
 
-describe('check-copies', () => {
-  const files = readFileSync(join(repo, 'scripts/check-copies.sh'), 'utf8').match(/mods\/[\w-]+\/(?:hooks|tests)\/[\w.-]+\.ts/g) ?? []
+describe('copies', () => {
   const copy = (name: string) => {
     const root = join(scratch, name)
-    mkdirSync(join(root, 'scripts'), { recursive: true })
-    cpSync(join(repo, 'scripts/check-copies.sh'), join(root, 'scripts/check-copies.sh'))
-    for (const file of new Set(files)) {
+    for (const file of GROUPS.flat()) {
       mkdirSync(dirname(join(root, file)), { recursive: true })
       cpSync(join(repo, file), join(root, file))
     }
+    const git = (...args: string[]) => Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root })
+    git('init', '-q')
+    git('add', '-A')
+    git('commit', '-qm', 'start')
     return root
   }
+  const [shell, zukanShell, hitShell, kachiShell] = GROUPS[0]!
+  const store = GROUPS[5]!
 
-  test('passes on identical copies', () => {
-    expect(run(['sh', 'scripts/check-copies.sh'], copy('copies-same')).exitCode).toBe(0)
+  test('the repository passes', () => {
+    expect(checkCopies(repo)).toEqual({ ok: true, lines: [] })
   })
 
-  test('names the owner and every copy when a copy diverges or is missing', () => {
+  test('names the group and the command when a file diverges or is missing', () => {
     const root = copy('copies-diverged')
     writeFileSync(join(root, 'mods/handoff/hooks/mask.ts'), '// edited only here\n', { flag: 'a' })
-    rmSync(join(root, 'mods/loopback/hooks/store.ts'))
-    const result = run(['sh', 'scripts/check-copies.sh'], root)
-    expect(result.exitCode).toBe(1)
-    expect(result.output).toContain('mods/handoff/hooks/mask.ts differs from its owner mods/zukan/hooks/mask.ts')
-    expect(result.output).toContain('mods/side-effect-ledger/hooks/mask.ts mods/artifact-shelf/hooks/mask.ts')
-    expect(result.output).toContain('mods/loopback/hooks/store.ts (a copy of mods/rule-promote/hooks/store.ts) is missing')
+    rmSync(join(root, store[2]!))
+    const { ok, lines } = checkCopies(root)
+    expect(ok).toBe(false)
+    expect(lines.join('\n')).toContain(`its files differ (group: ${GROUPS[2]!.join(' ')})`)
+    expect(lines.join('\n')).toContain(`${store[2]} is missing`)
+    expect(lines.at(-1)).toContain('bun run sync:copies')
+  })
+
+  test('sync copies the one edited file, owner or not, over its group and restores a missing copy', () => {
+    const root = copy('copies-sync')
+    writeFileSync(join(root, hitShell!), '// edited in a copy\n', { flag: 'a' })
+    rmSync(join(root, store[3]!))
+    const { ok } = syncCopies(root)
+    expect(ok).toBe(true)
+    for (const file of [shell, zukanShell, kachiShell]) expect(readFileSync(join(root, file!), 'utf8')).toBe(readFileSync(join(root, hitShell!), 'utf8'))
+    expect(readFileSync(join(root, store[3]!), 'utf8')).toBe(readFileSync(join(repo, store[0]!), 'utf8'))
+    expect(checkCopies(root).ok).toBe(true)
+  })
+
+  test('sync overwrites nothing in a group edited two different ways', () => {
+    const root = copy('copies-conflict')
+    writeFileSync(join(root, shell!), '// one edit\n', { flag: 'a' })
+    writeFileSync(join(root, kachiShell!), '// another edit\n', { flag: 'a' })
+    const before = [shell, zukanShell, hitShell, kachiShell].map(file => readFileSync(join(root, file!), 'utf8'))
+    const { ok, lines } = syncCopies(root)
+    expect(ok).toBe(false)
+    expect(lines.join('\n')).toContain(`edited differently: ${shell}, ${kachiShell}`)
+    expect([shell, zukanShell, hitShell, kachiShell].map(file => readFileSync(join(root, file!), 'utf8'))).toEqual(before)
+  })
+
+  test('check runs the copy check', () => {
+    expect(readFileSync(join(repo, 'scripts/check.ts'), 'utf8')).toContain("'scripts/copies.ts'")
   })
 })
 
@@ -231,6 +261,21 @@ describe('check.ts', () => {
     expect(validate().output).toContain('(3 ran, 0 reused')
     writeFileSync(join(root, 'mods/handoff/hooks/extra.ts'), 'export const extra = 1\n')
     expect(validate().output).toContain('(2 ran, 1 reused')
+  }, 120_000)
+
+  test('the portable tests and mod suites run one at a time with nothing else running; the other checks run side by side', () => {
+    const root = staged('phases', ['token-lens', 'zukan', 'tool-row'])
+    const result = run([process.execPath, 'scripts/check.ts', 'all', 'token-lens', 'zukan', 'tool-row'], root)
+    const report = /Reports: (\S+)/.exec(result.output)![1]!
+    const { results } = JSON.parse(readFileSync(join(root, report, 'summary.json'), 'utf8')) as { results: { check: string; startedMs: number; endedMs: number }[] }
+    const overlaps = (a: { startedMs: number; endedMs: number }, b: { startedMs: number; endedMs: number }) => a.startedMs < b.endedMs && b.startedMs < a.endedMs
+    const alone = (check: string) => check === 'portable' || check.startsWith('test/')
+    const suites = results.filter(r => alone(r.check))
+    expect(suites.map(r => r.check).sort()).toEqual(['portable', 'test/token-lens', 'test/tool-row', 'test/zukan'])
+    for (const suite of suites) expect(results.filter(r => r !== suite && overlaps(r, suite)).map(r => r.check)).toEqual([])
+    const others = results.filter(r => !alone(r.check))
+    expect(others.length).toBeGreaterThan(3)
+    expect(others.some(a => others.some(b => a !== b && overlaps(a, b)))).toBe(true)
   }, 120_000)
 
   test('says when a run is not the full check', () => {

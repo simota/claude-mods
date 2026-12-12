@@ -1,6 +1,6 @@
 // Masking credentials in a command or an output line before it is kept or shown. zukan owns this
 // file; every mod that masks carries an identical copy (mods share no code), kept in step by
-// scripts/check-copies.sh. Property tests: tests/credential-mask/.
+// scripts/copies.ts. Property tests: tests/credential-mask/.
 
 const EXAMPLE_CHARS = 120
 

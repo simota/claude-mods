@@ -131,7 +131,7 @@ export function parseDenials(output: string, command = '', cwd = '', harness = o
   return [...seen.values()]
 }
 
-// Credentials are masked by mask.ts, a copy of zukan's (mods share no code; scripts/check-copies.sh
+// Credentials are masked by mask.ts, a copy of zukan's (mods share no code; scripts/copies.ts
 // keeps the copy identical).
 
 /** The command as an example: credentials masked, cut to a line. */

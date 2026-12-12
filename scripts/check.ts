@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
+import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -15,7 +16,10 @@ if (!['all', 'validate', 'test'].includes(mode) || args.some(arg => arg.startsWi
 type Manifest = { name: string; types?: string; dependencies?: string[] }
 const available = readdirSync(join(root, 'mods')).filter(name => existsSync(join(root, 'mods', name, '.claude-plugin/plugin.json'))).sort()
 const requested = positional.slice(1).map(name => name.replace(/^mods\//, '').replace(/\/$/, ''))
-for (const name of requested) if (!available.includes(name)) throw new Error(`Unknown mod: ${name}`)
+for (const name of requested) {
+  if (['all', 'validate', 'test'].includes(name)) throw new Error(`'${name}' after the mode is read as a mod name. Use bun run validate <mod>, bun run test:mods <mod> or bun run check <mod>.`)
+  if (!available.includes(name)) throw new Error(`Unknown mod: ${name}. Mods: ${available.join(' ')}`)
+}
 const selected = requested.length === 0 ? available : [...new Set(requested)]
 const cli = join(root, 'node_modules/.bin/claude')
 if (!existsSync(cli)) throw new Error('Run bun install --frozen-lockfile before checking mods.')
@@ -57,7 +61,8 @@ const env = {
   DISABLE_ERROR_REPORTING: '1',
 }
 
-type Result = { check: string; exitCode: number; seconds: number; log?: string; passed?: number; failed?: number; reused?: true }
+type Result = { check: string; exitCode: number; seconds: number; startedMs?: number; endedMs?: number; log?: string; passed?: number; failed?: number; reused?: true }
+const origin = performance.now()
 const results: Result[] = []
 
 // A check that passed is not run again while its inputs are byte-identical: the files it reads
@@ -152,7 +157,11 @@ async function run(check: string, command: string[] | (() => string[]), testRun 
   const start = performance.now()
   let exitCode: number
   try {
-    const child = Bun.spawn(typeof command === 'function' ? command() : command, { cwd: root, env, stdout: fd, stderr: fd })
+    // Each check gets its own temp and engine config, so checks running side by side share no state.
+    const own = mkdtempSync(join(temporary, 'job-'))
+    mkdirSync(join(own, 'tmp'))
+    mkdirSync(join(own, 'config'))
+    const child = Bun.spawn(typeof command === 'function' ? command() : command, { cwd: root, env: { ...env, TMPDIR: join(own, 'tmp'), CLAUDE_CONFIG_DIR: join(own, 'config') }, stdout: fd, stderr: fd })
     exitCode = await child.exited
   } finally {
     closeSync(fd)
@@ -163,7 +172,8 @@ async function run(check: string, command: string[] | (() => string[]), testRun 
     failed: Number(/^\s*(\d+) fail\s*$/m.exec(output)?.[1] ?? 0),
   } : {}
   if (testRun && ((counts.passed ?? 0) + (counts.failed ?? 0) === 0 || (counts.failed ?? 0) > 0)) exitCode = 1
-  const result = { check, exitCode, seconds: Math.round((performance.now() - start) / 10) / 100, log: relative(root, log), ...counts }
+  const ended = performance.now()
+  const result = { check, exitCode, seconds: Math.round((ended - start) / 10) / 100, startedMs: Math.round(start - origin), endedMs: Math.round(ended - origin), log: relative(root, log), ...counts }
   results.push(result)
   writeFileSync(join(runDir, 'summary.json'), `${JSON.stringify({ tree: treeKey, results }, null, 2)}\n`)
   if (exitCode === 0) {
@@ -245,27 +255,33 @@ function withDependencyTypes(name: string): string | undefined {
 const scope = mode === 'all' && requested.length === 0 ? 'full' : 'partial'
 console.log(`Checking ${scope === 'full' ? 'everything' : `${mode} for ${selected.join(', ')}`}${fresh ? ' (--fresh: nothing reused)' : ''}; only failures are printed.`)
 try {
+  // Checks without timing assertions run side by side. Mod suites hold wall-clock performance gates and
+  // the portable tests run mod suites of their own, so those run afterwards one at a time, alone.
+  const parallel: (() => Promise<void>)[] = []
   if (mode === 'all') {
     // A root target validates the marketplace's local sources as well as its manifest.
-    await run('marketplace', [cli, 'plugin', 'validate', '.', '--strict', '--json'])
-    await run('copies', ['sh', 'scripts/check-copies.sh'])
-    await run('boundaries', [process.execPath, 'run', 'scripts/check-boundaries.ts'])
-    await run('tooling-types', [join(root, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'tsconfig.json'])
-    await run('site-types', [join(root, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'site/tsconfig.json'])
-    await run('portable', [process.execPath, 'test', './tests/'], true)
-    await run('site-build', [process.execPath, 'run', 'site/scripts/build.ts'])
+    parallel.push(
+      () => run('marketplace', [cli, 'plugin', 'validate', '.', '--strict', '--json']),
+      () => run('copies', [process.execPath, 'run', 'scripts/copies.ts']),
+      () => run('boundaries', [process.execPath, 'run', 'scripts/check-boundaries.ts']),
+      () => run('tooling-types', [join(root, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'tsconfig.json']),
+      () => run('site-types', [join(root, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'site/tsconfig.json']),
+      () => run('site-build', [process.execPath, 'run', 'site/scripts/build.ts']),
+    )
   }
-  // Sequential execution keeps the existing wall-clock performance gates from
-  // competing with other mod suites. Do not retry or relax a failed gate.
-  for (const name of selected) {
-    if (mode !== 'test') {
-      await run(`validate/${name}`, [cli, 'plugin', 'validate', `mods/${name}`, '--strict', '--json'], false, modInputs(name))
-      if (manifestOf(name).dependencies?.length) {
-        await run(`types/${name}`, () => [cli, 'plugin', 'validate', withDependencyTypes(name)!, '--strict', '--json'], false, modInputs(name))
-      }
+  if (mode !== 'test') for (const name of selected) {
+    parallel.push(() => run(`validate/${name}`, [cli, 'plugin', 'validate', `mods/${name}`, '--strict', '--json'], false, modInputs(name)))
+    if (manifestOf(name).dependencies?.length) {
+      parallel.push(() => run(`types/${name}`, () => [cli, 'plugin', 'validate', withDependencyTypes(name)!, '--strict', '--json'], false, modInputs(name)))
     }
-    if (mode !== 'validate') await run(`test/${name}`, [cli, 'plugin', 'test', `mods/${name}`], true, modInputs(name))
   }
+  const queue = [...parallel]
+  await Promise.all(Array.from({ length: Math.min(availableParallelism(), queue.length) }, async () => {
+    for (let job = queue.shift(); job !== undefined; job = queue.shift()) await job()
+  }))
+  // Do not retry or relax a failed gate.
+  if (mode === 'all') await run('portable', [process.execPath, 'test', './tests/'], true)
+  if (mode !== 'validate') for (const name of selected) await run(`test/${name}`, [cli, 'plugin', 'test', `mods/${name}`], true, modInputs(name))
 } finally {
   rmSync(temporary, { recursive: true, force: true })
   rmSync(config, { recursive: true, force: true })
