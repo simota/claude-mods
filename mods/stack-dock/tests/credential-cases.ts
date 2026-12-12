@@ -1,6 +1,6 @@
 // Credentials in the forms the shared masker documents, each secret fragment marked by Q (nothing
 // public holds Q), generated from a fixed seed: the property inputs for this mod's masking call
-// sites. zukan owns this file; mods that mask carry identical copies (scripts/copies.ts).
+// sites. Identical in every mod that has it (scripts/copies.ts).
 // The root suite (tests/credential-mask) runs the same contract with fast-check and shrinking;
 // a mod's own tests may import nothing outside the mod, so this is a small seeded generator.
 
