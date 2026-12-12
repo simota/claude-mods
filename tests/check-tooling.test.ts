@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 import { check, importsOf } from '../scripts/check-boundaries'
@@ -275,7 +275,8 @@ describe('check.ts', () => {
     for (const suite of suites) expect(results.filter(r => r !== suite && overlaps(r, suite)).map(r => r.check)).toEqual([])
     const others = results.filter(r => !alone(r.check))
     expect(others.length).toBeGreaterThan(3)
-    expect(others.some(a => others.some(b => a !== b && overlaps(a, b)))).toBe(true)
+    // One CPU makes one worker: nothing can overlap there, and the isolation above is what matters.
+    expect(others.some(a => others.some(b => a !== b && overlaps(a, b)))).toBe(availableParallelism() > 1)
   }, 120_000)
 
   test('says when a run is not the full check', () => {
