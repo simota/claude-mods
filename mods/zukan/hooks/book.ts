@@ -195,7 +195,6 @@ export function fixWords(fix: ZukanFix): string {
   return `${fix.isSandboxOff ? 'sandbox 外で ' : ''}\`${fix.command}\``
 }
 
-/** The toast for a sighting. */
 export function toastOf(entry: ZukanEntry, isNew: boolean): string {
   if (isNew) return `📕 新種のエラー発見！ ${no(entry)}「${clip(entry.line, 60)}」`
   const how = entry.note ?? (entry.fix === undefined ? undefined : `${fixWords(entry.fix)} で解決`)

@@ -62,7 +62,6 @@ export function linearity(mask: Masker, piece: string): string | undefined {
 
 export type Outcome = { holds: true } | { holds: false; counterexample: unknown; why: string; seed: number }
 
-/** Run the check's property against a masker with a fixed seed. */
 export function run(check: Check, mask: Masker, numRuns: number, seed = 20261209): Outcome {
   const arb = check.arb as fc.Arbitrary<unknown>
   const result = fc.check(fc.property(arb, input => violation(check, mask, input) === undefined), { numRuns, seed })

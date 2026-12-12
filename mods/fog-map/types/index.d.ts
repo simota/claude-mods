@@ -15,7 +15,6 @@ export type FogFile = {
   at: number
 }
 
-/** The repository the map is of. */
 export type FogRepo = {
   root: string
   name: string

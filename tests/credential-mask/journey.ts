@@ -163,7 +163,6 @@ const REF = 'ref_1'
 const OTHER = 'ref_2'
 const start = host.map((h): Op => ({ op: 'navigate', url: `${h}/login` }))
 
-/** Fill a secret-named field. */
 export const fillSecretField = (label = secretLabel, value: fc.Arbitrary<string> = anySecretText) => fc.tuple(start, label, textRole, value)
   .map(([nav, name, role, v]): Scenario => ({ ops: [nav, { op: 'fill', ref: REF, value: v }], refs: { [REF]: { ...(role === undefined ? {} : { role }), name } } }))
 

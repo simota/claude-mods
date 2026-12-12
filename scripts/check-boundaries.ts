@@ -131,7 +131,7 @@ export function check(root: string): Violation[] {
         }
         const target = resolve(dirname(file), specifier)
         if (relative(modRoot, target).startsWith('..')) {
-          violations.push({ file: relative(root, file), rule: 'mod-import', detail: `'${specifier}' leaves mods/${mod}/; copy the helper into the mod and list the copy in scripts/check-copies.sh` })
+          violations.push({ file: relative(root, file), rule: 'mod-import', detail: `'${specifier}' leaves mods/${mod}/; copy the helper into the mod and add the copy to its group in scripts/copies.ts` })
         }
       }
     }

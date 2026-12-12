@@ -48,7 +48,6 @@ export type RuleBatch = {
 declare module 'claude-code' {
   interface PluginState {
     'rule-promote': {
-      /** Mirror of the stored book. */
       book: RuleBook
       seen: RuleSeen
       pending: RuleBatch | null
