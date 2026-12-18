@@ -121,7 +121,11 @@ describe('copies', () => {
       mkdirSync(dirname(join(root, file)), { recursive: true })
       cpSync(join(repo, file), join(root, file))
     }
-    const git = (...args: string[]) => Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root })
+    // The scratch directory may sit inside this checkout (check.ts points TMPDIR into .cache): git must never climb out of it.
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, stderr: 'pipe', env: { ...process.env, GIT_CEILING_DIRECTORIES: scratch } })
+      if (result.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.toString()}`)
+    }
     git('init', '-q')
     git('add', '-A')
     git('commit', '-qm', 'start')
