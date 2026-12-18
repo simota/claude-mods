@@ -1,0 +1,21 @@
+{
+  "name": "defense-debate",
+  "version": "0.1.0",
+  "description": "A defensive-programming debate over the branch's diff in one press: claude, codex and agy each hunt the holes alone (read-only), then challenge each other's holes and the raisers defend or withdraw them; the band shows the top confirmed hole with how many are confirmed, disputed and withdrawn, and puts the surviving holes into the prompt for Claude to close when asked; a /defense-debate pane shows the whole debate",
+  "author": { "name": "simota" },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "debaters": {
+      "type": "string",
+      "title": "Debaters",
+      "description": "Comma-separated debaters to run: claude, codex, agy; all three by default",
+      "default": "claude,codex,agy"
+    },
+    "timeoutMin": {
+      "type": "number",
+      "title": "Timeout (minutes)",
+      "description": "How long the whole debate (all three rounds) may run before the debaters still going are stopped; 30 by default",
+      "default": 30
+    }
+  }
+}

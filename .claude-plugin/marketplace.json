@@ -136,6 +136,11 @@
       "description": "Three second opinions in one press: the band above the prompt reviews the current diff with claude, codex and agy in parallel (read-only), merges what they found into one list with who found each, shows the top finding and the count, and puts the findings into the prompt for Claude to fix when asked; a /review-mods pane lists them"
     },
     {
+      "name": "defense-debate",
+      "source": "./mods/defense-debate",
+      "description": "A defensive-programming debate over the branch's diff in one press: claude, codex and agy each hunt the holes alone (read-only), then challenge each other's holes and the raisers defend or withdraw them; the band shows the top confirmed hole with how many are confirmed, disputed and withdrawn, and puts the surviving holes into the prompt for Claude to close when asked; a /defense-debate pane shows the whole debate"
+    },
+    {
       "name": "design-duel",
       "source": "./mods/design-duel",
       "description": "A design contest in one command: /design-duel <topic> has claude, codex and agy each propose a design alone (read-only), then score each other's proposals under anonymous labels with their strongest objection; the band names the winner by the tallied scores, and the winning design goes into the prompt for Claude to build when asked"

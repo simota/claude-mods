@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["answers"],"properties":{"answers":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["label","stance","reason"],"properties":{"label":{"type":"string"},"stance":{"type":"string","enum":["maintain","withdraw"]},"reason":{"type":"string"}}}}}}
