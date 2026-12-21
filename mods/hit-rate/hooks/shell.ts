@@ -922,6 +922,7 @@ const HOOKS_PATH_ENV = /^(?:GIT_CONFIG_KEY_\d+=(?:core\.hookspath)$|GIT_CONFIG_P
 /** `-c core.hooksPath=…` or `--config-env core.hooksPath=…`: the hooks moved for one command. */
 const movesHooks = (option: string, value: string | undefined) =>
   (option === '-c' || option === '--config-env') && value !== undefined && /^core\.hookspath=/i.test(value)
+const HOOKLESS_SUBCOMMANDS = new Set(['blame', 'config', 'log'])
 
 function bypassesHooks(simple: Simple): boolean {
   const run = program(simple.words)
@@ -932,14 +933,15 @@ function bypassesHooks(simple: Simple): boolean {
   if (before.some(word => HOOK_OFF_ENV.test(word) || (HOOKS_PATH_ENV.test(word) && /^GIT_CONFIG_/.test(word)))) return true
 
   let k = 0
+  let hooksMoved = false
   while (k < args.length && (args[k] as string).startsWith('-')) {
     const option = args[k] as string
-    if (movesHooks(option, args[k + 1])) return true
-    if (/^--config-env=core\.hookspath=/i.test(option)) return true
+    hooksMoved ||= movesHooks(option, args[k + 1]) || /^--config-env=core\.hookspath=/i.test(option)
     k += GIT_VALUE_OPTIONS.has(option) ? 2 : 1
   }
   const sub = args[k]
   if (sub === undefined) return false
+  if (hooksMoved && !HOOKLESS_SUBCOMMANDS.has(sub)) return true
 
   const rest = args.slice(k + 1)
   for (let j = 0; j < rest.length; j++) {

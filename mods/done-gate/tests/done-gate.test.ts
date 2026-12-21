@@ -542,6 +542,28 @@ test('hooks moved or switched off by config or environment are denied too', asyn
   }
 })
 
+test('moving the hooks is allowed only for git commands that never run one', async ($, on) => {
+  const bottom = engine(on)
+  const allowed = [
+    'git -c core.fsmonitor= -c core.hooksPath=/dev/null --version',
+    `GIT_DIR="$(mktemp -d)" git -c core.fsmonitor= -c core.hooksPath=/dev/null config --file "$PWD/./.git/config" --no-includes --name-only --get-regexp '^(include|includeif)\\.|^mailmap\\.'; echo "$?"`,
+    `GIT_DIR=.git GIT_WORK_TREE=. git --no-pager --attr-source=HEAD -c core.hooksPath=/dev/null -c log.follow=false log --format='%h %ad %s' -- a.md 2>/dev/null`,
+    'git --no-pager -c core.hooksPath=/dev/null blame --no-textconv HEAD -- a.md',
+    'git --config-env=core.hooksPath=EMPTY log -1',
+  ]
+  for (const command of allowed) expect((await bash($, command)).deny, command).toBeUndefined()
+  expect(bottom.ran).toHaveLength(allowed.length)
+  for (const command of [
+    'git -c core.hooksPath=/dev/null log -1; git -c core.hooksPath=/dev/null commit -m x',
+    'git -c core.hooksPath=/dev/null checkout main',
+    'git -c core.hooksPath=/dev/null status',
+    'git -c core.hooksPath=/dev/null -c alias.x=commit x -m y',
+    'git -c core.hooksPath=/dev/null $SUB -m x',
+    'HUSKY=0 git -c core.hooksPath=/dev/null commit -m log',
+  ]) expect((await bash($, command)).deny, command).toContain('--no-verify')
+  expect(bottom.ran).toHaveLength(allowed.length)
+})
+
 test('git --no-verify is denied before the tool runs', async ($, on) => {
   const bottom = engine(on)
   for (const command of [
