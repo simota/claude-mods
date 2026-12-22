@@ -125,7 +125,7 @@ export const register: Register = (on, options) => {
     await update($, judged, list => remember(list, e.text))
 
     const reply = await $.model.complete(
-      { model, system: SYSTEM, prompt: promptFor(e.text), maxTokens: 600, effort: 'low', timeoutMs },
+      { model, system: SYSTEM, prompt: promptFor(e.text), maxTokens: 2048, effort: 'low', timeoutMs },
       { signal: next.signal },
     )
     const verdict = reply.isAnswered ? parseVerdict(reply.text) : undefined
