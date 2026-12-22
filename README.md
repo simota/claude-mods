@@ -34,6 +34,7 @@ Personal Claude Code mods (function-hook plugins), published as one marketplace.
 | `kachi` | When a check you broke turns green after a real fix, the band above the prompt sweeps green once with a short click, and the result row keeps the score: how many tries, how long it stayed red. Silent the rest of the time, but for one dim line under a check's first red |
 | `review-mods` | Three second opinions in one press: the band above the prompt reviews the current diff with `claude`, `codex` and `agy` in parallel, none allowed to edit, merges their findings into one list naming who found each, shows the top finding and the count, and puts the findings into the prompt for Claude to fix when asked; `/review-mods` lists them |
 | `defense-debate` | A defensive-programming debate over the branch's diff in one press: `claude`, `codex` and `agy` each hunt the holes alone, none allowed to edit, then challenge each other's holes, and each raiser defends or withdraws what was objected to; the band shows the top surviving hole with how many are confirmed, disputed and withdrawn, and puts the surviving holes into the prompt for Claude to close when asked; `/defense-debate` shows the whole debate |
+| `perf-review` | A performance review of the current diff in one press: `claude`, `codex` and `agy`, none allowed to edit, each trace the hot paths alone and answer for every one of eight performance axes; their findings become one list naming who found each, an axis left unchecked is named, and the findings go into the prompt for Claude to measure, fix and measure again when asked; `/perf-review` lists them |
 | `design-duel` | A design contest in one command: `/design-duel <topic>` has `claude`, `codex` and `agy` each propose a design alone, none allowed to edit, then score each other's proposals under anonymous labels with their strongest objection; the band names the winner by the tallied scores, and puts the winning design into the prompt for Claude to build when asked |
 | `stack-dock` | The repository's devrouter stack in one press: the band above the prompt says whether it is unset, stopped or up, starts it with `devrouter up`, shows each service's URL and health in the status line and `/stack`, and puts doctor's findings and the failing logs into the prompt for Claude to fix when asked |
 | `doc-preview` | Previews the documents Claude writes in [docview](https://github.com/simota/docview): the band above the prompt offers the Markdown, diagram, data or HTML file a turn changed and opens it in the browser at the edited line; the open tab follows later edits by itself; `/docview` lists them |
@@ -355,6 +356,21 @@ A debater that fails (not logged in, not on `PATH`, its own error, an answer off
 | --- | --- | --- |
 | `debaters` | `claude,codex,agy` | the debaters to run, comma-separated; none known is all three |
 | `timeoutMin` | `30` | minutes the whole debate may run; debaters still going are stopped and fail, and the holes raised so far stand |
+
+### perf-review
+
+Runs as review-mods does: the same CLIs, base detection, read-only children, session brief, merging, staleness and failure handling. It differs in what is asked and what comes back.
+
+- The band shows `⚡ 性能未レビュー（origin/main との差分） 3ファイル +120 −8 [ claude・codex・agy で性能レビュー ]`; `/perf-diff` starts a review as the button does, `/perf-review` opens the pane. All three run at effort high.
+- Each reviewer follows the changed functions' callers to the entry point for how often they run and over how much data, compares the removed lines for a lost index, cache, batch or limit, and answers for eight axes: 計算量, I/O 往復, データ量, メモリ, 並行性, 再計算, 描画・起動 and 退行.
+- The schema (`hooks/schema.json`) requires an answer for every axis. A blank one is shown as 未確認, and the result is then yellow, not a clean `性能の指摘なし`.
+- Each finding carries its axis, 発生条件 (call path, frequency, size), コスト (how it grows) and 直し方. The reviewers read code and measure nothing, so **Claude に直させる** asks Claude to measure before and after under the same conditions, and to set aside what shows no difference.
+
+| Option | Default | |
+| --- | --- | --- |
+| `reviewers` | `claude,codex,agy` | the reviewers to run, comma-separated; none known is all three |
+| `sessionIntent` | `true` | brief the reviewers from the conversation: purpose, expected volume and frequency, decisions |
+| `timeoutMin` | `30` | the reviewers still running after this many minutes are stopped, and fail |
 
 ### design-duel
 
