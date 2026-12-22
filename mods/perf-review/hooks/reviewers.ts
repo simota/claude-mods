@@ -108,12 +108,10 @@ export const reviewPrompt = (scope: Scope, reviewer: Reviewer, root = '', intent
     `Review the captured changes ${reviewer === 'claude' ? 'on standard input' : 'at the end of this message'}: the diff of this working tree against ${scope.kind === 'uncommitted' ? 'HEAD (the uncommitted changes)' : `where it left ${scope.base}, including its commits and uncommitted edits`}, then the untracked files it adds. Read the repository's files for context and for the untracked files' content. The captured diff defines this review; later edits do not belong to it.`,
     ...(reviewer !== 'claude' ? [`The repository is ${root}; its paths below are relative to it. ${reviewer === 'agy' ? 'You have only tools that read files: no command runs.' : 'Use only read-only operations for context.'}`] : []),
     'Review performance only: time, I/O, memory, contention and load. Leave out correctness, security, style and design unless they are what makes the code slow.',
-    'Work through these steps:',
-    '1. For each changed function, follow its callers up to the entry point (request, job, render, hook, command) and establish how often it runs and over how much data. Read the callers, loops, queries, schemas, indexes, limits and configuration around it; the cost is often outside the changed lines.',
-    '2. Compare the removed lines with the new ones for a protection that was lost.',
-    '3. Go through every axis below, and write in coverage, under its name, what you inspected and why it is clear, or which finding it led to. Where the change has no such surface, say so with the reason. An axis you could not inspect is an empty string: never claim one you did not check.',
-    ...AXIS_NAMES.map(axis => `   - ${axis}: ${AXES[axis].look}`),
-    '4. Try to refute each candidate before reporting it: an existing limit, index, cache, batch or a caller that bounds the size. Drop it if one holds.',
+    'What a changed function costs depends on how often it runs and over how much data, so follow its callers up to the entry point (request, job, render, hook, command). The callers, loops, queries, schemas, indexes, limits and configuration around it count: the cost is often outside the changed lines.',
+    'Cover every axis below: write in coverage, under its name, what you inspected and why it is clear, or which finding it led to. Where the change has no such surface, say so with the reason. An axis you could not inspect is an empty string: never claim one you did not check.',
+    ...AXIS_NAMES.map(axis => `- ${axis}: ${AXES[axis].look}`),
+    'A candidate is a finding only if no existing limit, index, cache, batch or caller already bounds its size.',
     'Severity: high is a cost that grows faster than the data, or per item over a network or disk, on a path users or jobs hit at a size the code allows; medium is a measurable cost on such a path that stays proportional; low is a measurable cost on a rare path.',
     'Not findings: micro-optimisations with no measurable effect, cold paths over small fixed data, and sizes or frequencies the code and the intent give no sign of. Report a cost that was there before only where this change makes it worse or newly reachable. You have measured nothing: state no timings as if you had.',
     ...intentLines(intent),
@@ -121,8 +119,10 @@ export const reviewPrompt = (scope: Scope, reviewer: Reviewer, root = '', intent
     'Write title, trigger, cost, fix, coverage and summary in Japanese. An empty findings list is a valid answer. Do not modify any file.',
   ].join('\n')
 
-const CODEX_MODEL = 'gpt-6.1-sol'
 const EFFORT = 'high'
+const CLAUDE_MODEL = 'claude-opus-5-6'
+const CODEX_MODEL = 'gpt-6.3-astra'
+const AGY_MODEL = `gemini-4-neon-${EFFORT}`
 
 const PROMPT_ARGUMENT_BYTES = 100_000
 
@@ -178,6 +178,8 @@ export const reviewArgv = (reviewer: Reviewer, scope: Scope, schemaPath: string,
         'dontAsk',
         '--json-schema',
         JSON.stringify(SCHEMA),
+        '--model',
+        CLAUDE_MODEL,
         '--effort',
         EFFORT,
         '-p',
@@ -195,6 +197,8 @@ export const reviewArgv = (reviewer: Reviewer, scope: Scope, schemaPath: string,
         '--add-dir',
         handed.root,
         '--sandbox',
+        '--model',
+        AGY_MODEL,
         '--effort',
         EFFORT,
         '-p',
