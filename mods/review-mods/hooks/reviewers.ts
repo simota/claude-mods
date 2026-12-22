@@ -63,7 +63,7 @@ export const briefPrompt = (changed: readonly string[]) =>
     '## 目的と仕様: what the change is for and what it must do (behaviour, inputs, edge cases, constraints agreed).',
     '## 意思決定: each decision taken, with its reason and the alternatives rejected.',
     '## 範囲外: what was deliberately left out or deferred.',
-    'State only what the conversation actually says about these changes; do not infer from the code. Leave out secrets, credentials and personal data. Write it in Japanese, in Markdown, under 1500 words. Call no tool.',
+    'State only what the conversation actually says about these changes; do not infer from the code. Leave out secrets, credentials and personal data. Write it in Japanese, in Markdown. Aim for at most 2,800 characters: anything past about 4,000 is cut off, and the last section is lost first. Call no tool.',
     'If the conversation does not discuss these changes, answer exactly NONE.',
     '',
     'Changed files:',
