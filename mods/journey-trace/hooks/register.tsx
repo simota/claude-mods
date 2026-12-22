@@ -51,7 +51,7 @@ export const register: Register = on => {
     await $.tool.register({
       name: 'expect',
       description:
-        'Record the state the page is expected to be in at this point of the browser journey that journey-trace is recording (a line of a bug report\'s expected result, an assertion of the E2E draft). Call it after checking the page, with the visible text or state that should hold, e.g. "カートに 1 件と表示される".',
+        'Record the state the page is expected to be in at this point of the browser journey (a line of a bug report\'s expected result, an assertion of the E2E draft). Call it after checking the page, with the visible text or state that should hold, e.g. "カートに 1 件". The Playwright draft looks for this text literally (getByText), so give the on-screen wording where there is one. It only records: it does not look at the page or test the expectation. The step is stored after the last recorded one with the last URL navigated to, even while recording is paused, and only the newest 200 steps are kept. It returns a confirmation, or a message that text is empty.',
       inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'The expected visible state, one short sentence' } }, required: ['text'] },
     })
     const started = await next(e)
