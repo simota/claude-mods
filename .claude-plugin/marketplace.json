@@ -1,6 +1,6 @@
 {
   "name": "simota-mods",
-  "description": "Personal Claude Code mods: agent pane, quality gate, sandbox denial report, compact tool rows, image preview, quick actions, self-audit, browser cam, prompt coach, loopback, error book, pull request lamp, assertion guard, negative-space tests, port lantern, artifact shelf, side-effect ledger, hit rate, earned-green click, three-way review (claude, codex, agy), three-way performance review, three-way design contest, devrouter stack dock, docview document preview, standing rules from recurring findings",
+  "description": "Personal Claude Code mods: agent pane, quality gate, sandbox denial report, compact tool rows, image preview, quick actions, self-audit, browser cam, prompt coach, loopback, error book, pull request lamp, assertion guard, negative-space tests, port lantern, artifact shelf, side-effect ledger, hit rate, earned-green click, three-way review (claude, codex, agy), three-way performance review, three-way UX review, three-way design contest, devrouter stack dock, docview document preview, standing rules from recurring findings",
   "owner": {
     "name": "simota"
   },
@@ -109,6 +109,11 @@
       "name": "perf-review",
       "source": "./mods/perf-review",
       "description": "A performance review of the current diff in one press: claude, codex and agy each trace the hot paths alone (read-only) and must answer for every one of eight performance axes, their findings are merged into one list with who found each, and a clean result names any axis left unchecked; the findings go into the prompt for Claude to measure, fix and measure again when asked; a /perf-review pane lists them"
+    },
+    {
+      "name": "ux-review",
+      "source": "./mods/ux-review",
+      "description": "A design and UX review of the current diff in one press: claude, codex and agy each walk the changed screens through the code alone (read-only) and must answer for every one of eight UX axes, their findings are merged into one list with who found each, and a clean result names any axis left unchecked; the findings go into the prompt for Claude to confirm on the real screen, fix and look again when asked; the band shows only when the diff touches UI files, and a /ux-review pane lists the findings"
     },
     {
       "name": "design-duel",

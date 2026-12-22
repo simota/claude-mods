@@ -35,6 +35,7 @@ Personal Claude Code mods (function-hook plugins), published as one marketplace.
 | `review-mods` | Three second opinions in one press: the band above the prompt reviews the current diff with `claude`, `codex` and `agy` in parallel, none allowed to edit, merges their findings into one list naming who found each, shows the top finding and the count, and puts the findings into the prompt for Claude to fix when asked; `/review-mods` lists them |
 | `defense-debate` | A defensive-programming debate over the branch's diff in one press: `claude`, `codex` and `agy` each hunt the holes alone, none allowed to edit, then challenge each other's holes, and each raiser defends or withdraws what was objected to; the band shows the top surviving hole with how many are confirmed, disputed and withdrawn, and puts the surviving holes into the prompt for Claude to close when asked; `/defense-debate` shows the whole debate |
 | `perf-review` | A performance review of the current diff in one press: `claude`, `codex` and `agy`, none allowed to edit, each trace the hot paths alone and answer for every one of eight performance axes; their findings become one list naming who found each, an axis left unchecked is named, and the findings go into the prompt for Claude to measure, fix and measure again when asked; `/perf-review` lists them |
+| `ux-review` | A design and UX review of the current diff in one press: `claude`, `codex` and `agy`, none allowed to edit, each walk the changed screens through the code alone and answer for every one of eight UX axes; their findings become one list naming who found each, an axis left unchecked is named, and the findings go into the prompt for Claude to confirm on the real screen, fix and look again when asked; the band shows only when UI files changed; `/ux-review` lists them |
 | `design-duel` | A design contest in one command: `/design-duel <topic>` has `claude`, `codex` and `agy` each propose a design alone, none allowed to edit, then score each other's proposals under anonymous labels with their strongest objection; the band names the winner by the tallied scores, and puts the winning design into the prompt for Claude to build when asked |
 | `stack-dock` | The repository's devrouter stack in one press: the band above the prompt says whether it is unset, stopped or up, starts it with `devrouter up`, shows each service's URL and health in the status line and `/stack`, and puts doctor's findings and the failing logs into the prompt for Claude to fix when asked |
 | `doc-preview` | Previews the documents Claude writes in [docview](https://github.com/simota/docview): the band above the prompt offers the Markdown, diagram, data or HTML file a turn changed and opens it in the browser at the edited line; the open tab follows later edits by itself; `/docview` lists them |
@@ -370,6 +371,21 @@ Runs as review-mods does: the same CLIs, base detection, read-only children, ses
 | --- | --- | --- |
 | `reviewers` | `claude,codex,agy` | the reviewers to run, comma-separated; none known is all three |
 | `sessionIntent` | `true` | brief the reviewers from the conversation: purpose, expected volume and frequency, decisions |
+| `timeoutMin` | `30` | the reviewers still running after this many minutes are stopped, and fail |
+
+### ux-review
+
+Runs as perf-review does, asking about design and UX instead of performance.
+
+- When the diff touches a UI file (`isUiFile` in `mods/ux-review/hooks/reviewers.ts`), the band shows `🎨 UX 未レビュー（origin/main との差分） 3ファイル +120 −8 [ claude・codex・agy で UX レビュー ]`. `/ux-diff` starts a review of any diff, UI files or not; `/ux-review` opens the pane.
+- Each reviewer finds where the changed screens are used, takes the repository's own tokens, components and sibling screens as the standard, walks the main task as a new user, a returning one, on a small touch screen and with a keyboard and screen reader, and answers for eight axes: 導線・操作, 情報設計・視覚階層, レイアウト・レスポンシブ, 一貫性, 状態, フィードバック・フォーム, アクセシビリティ and 文言・多言語. A blank answer is shown as 未確認.
+- One screen's code holds several problems on neighbouring lines, so opinions become one finding only when their wording is alike as well as within 3 lines; what does not match stays apart.
+- Each finding carries its axis, 状況 (screen, state, viewport, steps), 影響 and 直し方. The reviewers read code and see no rendered screen, so **Claude に直させる** asks Claude to confirm each on the real screen before and after, and to set aside what does not show.
+
+| Option | Default | |
+| --- | --- | --- |
+| `reviewers` | `claude,codex,agy` | the reviewers to run, comma-separated; none known is all three |
+| `sessionIntent` | `true` | brief the reviewers from the conversation: purpose, users and screens, decisions |
 | `timeoutMin` | `30` | the reviewers still running after this many minutes are stopped, and fail |
 
 ### design-duel

@@ -1,0 +1,27 @@
+{
+  "name": "ux-review",
+  "version": "0.1.0",
+  "description": "A design and UX review of the current diff in one press: claude, codex and agy each walk the changed screens through the code alone (read-only) and must answer for every one of eight UX axes, their findings are merged into one list with who found each, and a clean result names any axis left unchecked; the findings go into the prompt for Claude to confirm on the real screen, fix and look again when asked; the band shows only when the diff touches UI files, and a /ux-review pane lists the findings",
+  "author": { "name": "simota" },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "reviewers": {
+      "type": "string",
+      "title": "Reviewers",
+      "description": "Comma-separated reviewers to run: claude, codex, agy; all three by default",
+      "default": "claude,codex,agy"
+    },
+    "sessionIntent": {
+      "type": "boolean",
+      "title": "Brief from the conversation",
+      "description": "Before a review, ask this session's own conversation (a fork of it) for a brief of the change's purpose, users, screens and design decisions and hand it to every reviewer, with the commit messages; the brief goes to each reviewer's model provider. On by default",
+      "default": true
+    },
+    "timeoutMin": {
+      "type": "number",
+      "title": "Timeout (minutes)",
+      "description": "How long one review may run before the reviewers still going are stopped; 30 by default",
+      "default": 30
+    }
+  }
+}

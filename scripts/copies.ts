@@ -10,7 +10,7 @@ export const GROUPS: readonly (readonly string[])[] = [
   ['mods/zukan/hooks/mask.ts', 'mods/sandbox-lens/hooks/mask.ts', 'mods/side-effect-ledger/hooks/mask.ts', 'mods/artifact-shelf/hooks/mask.ts', 'mods/browser-cam/hooks/mask.ts',
     'mods/stack-dock/hooks/mask.ts', 'mods/rule-promote/hooks/mask.ts', 'mods/hit-rate/hooks/mask.ts'],
   ['mods/zukan/tests/credential-cases.ts', 'mods/artifact-shelf/tests/credential-cases.ts', 'mods/stack-dock/tests/credential-cases.ts'],
-  ['mods/review-mods/hooks/fingerprint.ts', 'mods/defense-debate/hooks/fingerprint.ts', 'mods/perf-review/hooks/fingerprint.ts'],
+  ['mods/review-mods/hooks/fingerprint.ts', 'mods/defense-debate/hooks/fingerprint.ts', 'mods/perf-review/hooks/fingerprint.ts', 'mods/ux-review/hooks/fingerprint.ts'],
   ['mods/rule-promote/hooks/store.ts', 'mods/hit-rate/hooks/store.ts', 'mods/loopback/hooks/store.ts'],
 ]
 
