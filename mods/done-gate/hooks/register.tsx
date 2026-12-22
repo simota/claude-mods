@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 
 import type { Failure } from '../types'
 
-import { skipsHooks } from './shell'
+import { HOOKLESS_SUBCOMMANDS, skipsHooks } from './shell'
 import { completionOf, editClock, verificationVerdict } from './execution'
 
 const isPending = atom({ plugin: 'done-gate', key: 'isPending' } as const, false)
@@ -46,7 +46,7 @@ export const register: Register = on => {
   on('tool.call', { tool: 'Bash' }, ($, e, next) =>
     skipsHooks(e.command)
       ? {
-          deny: `${$.plugin.name}: --no-verify などフックを止める実行はこの環境では禁止です。フックやチェックを通る形で根本原因を直してください。`,
+          deny: `${$.plugin.name}: --no-verify などフックを止める実行はこの環境では禁止です。フックやチェックを通る形で根本原因を直してください。履歴を読むだけなら \`git -c core.hooksPath=… blame\` のように、${[...HOOKLESS_SUBCOMMANDS, '--version'].join('・')} を関数や変数に入れず直接書けば通ります。`,
         }
       : next(e),
   ).catch(($, e, next) =>

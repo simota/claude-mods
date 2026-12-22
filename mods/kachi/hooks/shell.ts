@@ -922,7 +922,9 @@ const HOOKS_PATH_ENV = /^(?:GIT_CONFIG_KEY_\d+=(?:core\.hookspath)$|GIT_CONFIG_P
 /** `-c core.hooksPath=…` or `--config-env core.hooksPath=…`: the hooks moved for one command. */
 const movesHooks = (option: string, value: string | undefined) =>
   (option === '-c' || option === '--config-env') && value !== undefined && /^core\.hookspath=/i.test(value)
-const HOOKLESS_SUBCOMMANDS = new Set(['blame', 'config', 'log'])
+export const HOOKLESS_SUBCOMMANDS = new Set([
+  'blame', 'cat-file', 'config', 'for-each-ref', 'grep', 'log', 'ls-files', 'rev-parse', 'shortlog', 'show',
+])
 
 function bypassesHooks(simple: Simple): boolean {
   const run = program(simple.words)

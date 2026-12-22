@@ -564,6 +564,26 @@ test('moving the hooks is allowed only for git commands that never run one', asy
   expect(bottom.ran).toHaveLength(allowed.length)
 })
 
+test('reads that never touch the index may move the hooks; reads that refresh it may not', async ($, on) => {
+  const bottom = engine(on)
+  const reads = ['show HEAD', 'rev-parse HEAD', 'ls-files', 'grep foo', 'cat-file -p HEAD', 'shortlog -sn HEAD', 'for-each-ref']
+  for (const read of reads) expect((await bash($, `git -c core.hooksPath=/dev/null ${read}`)).deny, read).toBeUndefined()
+  expect(bottom.ran).toHaveLength(reads.length)
+  for (const refresh of ['status', 'diff', 'describe --dirty']) {
+    expect((await bash($, `git -c core.hooksPath=/dev/null ${refresh}`)).deny, refresh).toContain('--no-verify')
+  }
+  expect((await bash($, 'git -c core.hooksPath=/dev/null show HEAD && git -c core.hooksPath=/dev/null commit -m x')).deny).toContain('--no-verify')
+  expect(bottom.ran).toHaveLength(reads.length)
+})
+
+test('a git subcommand hidden behind a shell function is denied with the form that passes', async ($, on) => {
+  const bottom = engine(on)
+  const hidden = await bash($, 'g() { git --no-pager -c core.hooksPath=/dev/null "$@" 2>/dev/null; }; g blame HEAD -- a.md')
+  expect(hidden.deny).toContain('git -c core.hooksPath=… blame')
+  expect(hidden.deny).toContain('関数や変数')
+  expect(bottom.ran).toHaveLength(0)
+})
+
 test('git --no-verify is denied before the tool runs', async ($, on) => {
   const bottom = engine(on)
   for (const command of [
