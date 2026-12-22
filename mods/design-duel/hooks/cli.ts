@@ -13,9 +13,10 @@ export const duelistsOf = (option: unknown): Duelist[] => {
 
 export const names = (duelists: readonly Duelist[]) => duelists.join('・')
 
-// Codex runs on a fixed model and effort; claude and agy on their own default model, at the same effort.
-const CODEX_MODEL = 'gpt-6.1-sol'
 const EFFORT = 'medium'
+const CLAUDE_MODEL = 'claude-opus-5-6'
+const CODEX_MODEL = 'gpt-6.3-astra'
+const AGY_MODEL = `gemini-4-neon-${EFFORT}`
 
 /** The agent agy runs as, in the workspace the mod ships (`agy/` in the plugin): only the tools that read. */
 export const AGY_AGENT = 'design_duel'
@@ -47,13 +48,15 @@ export const duelArgv = (duelist: Duelist, prompt: string, schema: { path: strin
         'dontAsk',
         '--json-schema',
         JSON.stringify(schema.value),
+        '--model',
+        CLAUDE_MODEL,
         '--effort',
         EFFORT,
         '-p',
         prompt,
       ]
     case 'agy':
-      return ['agy', '--output-format', 'stream-json', '--json-schema', schema.path, '--agent', AGY_AGENT, '--add-dir', root, '--sandbox', '--effort', EFFORT, '-p', prompt]
+      return ['agy', '--output-format', 'stream-json', '--json-schema', schema.path, '--agent', AGY_AGENT, '--add-dir', root, '--sandbox', '--model', AGY_MODEL, '--effort', EFFORT, '-p', prompt]
   }
 }
 

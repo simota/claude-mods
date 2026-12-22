@@ -71,7 +71,7 @@ const RULES = 'Read the repository for context. Do not modify any file. Write ev
 /** Round 1: each duelist designs alone, seeing no other proposal. */
 export const proposePrompt = (topic: string, duelist: Duelist, root: string) =>
   [
-    'You are one of several designers who each propose, independently, a design for the same task in this repository; the designs are then judged against each other.',
+    'Propose a design for the task below, in this repository. A good design works, meets the whole task, uses the least machinery the task needs, carries little risk, and fits this repository\'s structure and conventions.',
     ...where(duelist, root),
     RULES,
     'Answer with: title (one line); summary (two or three sentences); approach (the design: its parts, data flow, interfaces, and the order to build it, naming this repository\'s files and modules); tradeoffs (what it gives up, and why that is worth it); risks (what could go wrong, and how one would notice).',
