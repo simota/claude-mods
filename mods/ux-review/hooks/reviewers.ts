@@ -112,13 +112,12 @@ export const reviewPrompt = (scope: Scope, reviewer: Reviewer, root = '', intent
     `Review the captured changes ${reviewer === 'claude' ? 'on standard input' : 'at the end of this message'}: the diff of this working tree against ${scope.kind === 'uncommitted' ? 'HEAD (the uncommitted changes)' : `where it left ${scope.base}, including its commits and uncommitted edits`}, then the untracked files it adds. Read the repository's files for context and for the untracked files' content. The captured diff defines this review; later edits do not belong to it.`,
     ...(reviewer !== 'claude' ? [`The repository is ${root}; its paths below are relative to it. ${reviewer === 'agy' ? 'You have only tools that read files: no command runs.' : 'Use only read-only operations for context.'}`] : []),
     'Review design and user experience only: what a person sees, understands and can do. Leave out correctness, security, performance and code style unless the person using the screen feels them.',
-    'Work through these steps:',
-    '1. For each changed screen, component, style or text, find where it is used and who reaches it: the route or parent, the props and data it is given, the states it can be in. Read the design tokens, theme, shared components and sibling screens around it: they are the standard this change is held to.',
-    '2. Walk the main task through the code as a first-time user, a returning one, one on a small touch screen, and one with only a keyboard and a screen reader; then walk it again where it fails or is slow.',
-    '3. Compare the removed lines with the new ones for a label, state, confirmation, focus handling or way out that was lost.',
-    '4. Go through every axis below, and write in coverage, under its name, what you inspected and why it is clear, or which finding it led to. Where the change has no such surface, say so with the reason. An axis you could not inspect is an empty string: never claim one you did not check.',
-    ...AXIS_NAMES.map(axis => `   - ${axis}: ${AXES[axis].look}`),
-    '5. Try to refute each candidate before reporting it: a parent, shared component, global style or platform default that already handles it. Drop it if one does.',
+    'Judge each changed screen, component, style or text where it is used and for who reaches it: the route or parent, the props and data it is given, the states it can be in. Read the design tokens, theme, shared components and sibling screens around it: they are the standard this change is held to.',
+    'The main task has to work for a first-time user, a returning one, one on a small touch screen, and one with only a keyboard and a screen reader, also when it fails or is slow.',
+    'A label, state, confirmation, focus handling or way out that the removed lines provided and the new code does not is a finding.',
+    'Cover every axis below: write in coverage, under its name, what you inspected and why it is clear, or which finding it led to. Where the change has no such surface, say so with the reason. An axis you could not inspect is an empty string: never claim one you did not check.',
+    ...AXIS_NAMES.map(axis => `- ${axis}: ${AXES[axis].look}`),
+    'A candidate is a finding only if no parent, shared component, global style or platform default already handles it.',
     'Severity: high stops a person from finishing the task, loses their work, or shuts out keyboard or assistive-technology users; medium misleads, slows or makes errors likely on a common path; low is a visible flaw on a rare path or in polish.',
     'Not findings: taste with nothing behind it (name the repository pattern, the published guideline or the concrete failure), a redesign beyond this change, and features nobody asked for. Report a problem that was there before only where this change makes it worse or newly reachable. You have only read code and seen no rendered screen: where a judgement depends on the rendering, say so in situation.',
     ...intentLines(intent),
@@ -126,8 +125,10 @@ export const reviewPrompt = (scope: Scope, reviewer: Reviewer, root = '', intent
     'Write title, situation, impact, fix, coverage and summary in Japanese. An empty findings list is a valid answer. Do not modify any file.',
   ].join('\n')
 
-const CODEX_MODEL = 'gpt-6.1-sol'
 const EFFORT = 'high'
+const CLAUDE_MODEL = 'claude-opus-5-6'
+const CODEX_MODEL = 'gpt-6.3-astra'
+const AGY_MODEL = `gemini-4-neon-${EFFORT}`
 
 const PROMPT_ARGUMENT_BYTES = 100_000
 
@@ -183,6 +184,8 @@ export const reviewArgv = (reviewer: Reviewer, scope: Scope, schemaPath: string,
         'dontAsk',
         '--json-schema',
         JSON.stringify(SCHEMA),
+        '--model',
+        CLAUDE_MODEL,
         '--effort',
         EFFORT,
         '-p',
@@ -200,6 +203,8 @@ export const reviewArgv = (reviewer: Reviewer, scope: Scope, schemaPath: string,
         '--add-dir',
         handed.root,
         '--sandbox',
+        '--model',
+        AGY_MODEL,
         '--effort',
         EFFORT,
         '-p',

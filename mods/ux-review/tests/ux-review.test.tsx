@@ -338,12 +338,13 @@ describe('reviewers', () => {
     expect(argv.slice(0, 4)).toEqual(['codex', 'exec', '--sandbox', 'read-only'])
     expect(argv).toContain('--output-schema')
     expect(argv).not.toContain('review')
-    expect(argv).toEqual(expect.arrayContaining(['-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort="high"']))
+    expect(argv).toEqual(expect.arrayContaining(['-m', 'gpt-6.3-astra', '-c', 'model_reasoning_effort="high"']))
   })
 
   test('claude runs in print mode with only the tools that read, and nobody to ask', () => {
     const argv = reviewArgv('claude', { kind: 'uncommitted' }, '/p/hooks/schema.json', { root: '/w/app', text: '' })
     expect(argv[0]).toBe('claude')
+    expect(argv[argv.indexOf('--model') + 1]).toBe('claude-opus-5-6')
     expect(argv[argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob')
     expect(argv).not.toContain('--allowedTools')
     expect(argv).toContain('--strict-mcp-config')
@@ -359,6 +360,7 @@ describe('reviewers', () => {
     const { text } = diffInput({ root: '/w/app', changed: ['m.tsx'], patch: '+def avg(xs):\n', untracked: [] }, MAX_INPUT.agy)
     const argv = reviewArgv('agy', { kind: 'base', base: 'origin/main', mergeBase: 'mb1' }, '/p/hooks/schema.json', { root: '/w/app', text })
     expect(argv[0]).toBe('agy')
+    expect(argv).toEqual(expect.arrayContaining(['--model', 'gemini-4-neon-high', '--effort', 'high']))
     expect(argv).toEqual(expect.arrayContaining(['--agent', 'ux_review', '--add-dir', '/w/app', '--sandbox', '--json-schema', '/p/hooks/schema.json']))
     expect(argv).not.toContain('--mode')
     expect(argv).not.toContain('--settings')
