@@ -321,6 +321,7 @@ const hole = (over: Partial<Hole> = {}): Hole => ({ ...mergeClaims([{ debater: '
 describe('debaters', () => {
   test('codex runs exec in the read-only sandbox with the schema path, never review', () => {
     const argv = debateArgv('codex', 'p', { path: '/p/hooks/hunt.schema.json', value: SCHEMAS.hunt }, '/w/app')
+    expect(argv[argv.indexOf('-m') + 1]).toBe('gpt-6.3-astra')
     expect(argv.slice(0, 4)).toEqual(['codex', 'exec', '--sandbox', 'read-only'])
     expect(argv[argv.indexOf('--output-schema') + 1]).toBe('/p/hooks/hunt.schema.json')
     expect(argv).not.toContain('review')
@@ -329,6 +330,7 @@ describe('debaters', () => {
 
   test('claude runs with only the tools that read, no settings, nobody to ask, the schema inline and -p last', () => {
     const argv = debateArgv('claude', 'p', { path: '/p/hooks/hunt.schema.json', value: SCHEMAS.hunt }, '/w/app')
+    expect(argv[argv.indexOf('--model') + 1]).toBe('claude-opus-5-6')
     expect(argv[argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob')
     expect(argv).toContain('--strict-mcp-config')
     expect(argv[argv.indexOf('--setting-sources') + 1]).toBe('')
@@ -339,6 +341,7 @@ describe('debaters', () => {
 
   test('agy runs as the mod\u2019s read-only agent with the repository added', () => {
     const argv = debateArgv('agy', 'p', { path: '/p/hooks/defend.schema.json', value: SCHEMAS.defend }, '/w/app')
+    expect(argv[argv.indexOf('--model') + 1]).toBe('gemini-4-neon-medium')
     expect(argv).toEqual(expect.arrayContaining(['--agent', 'defense_debate', '--add-dir', '/w/app', '--sandbox', '--json-schema', '/p/hooks/defend.schema.json']))
     expect(argv).not.toContain('--mode')
     expect(argv.slice(-2)).toEqual(['-p', 'p'])
@@ -352,14 +355,15 @@ describe('debaters', () => {
 })
 
 describe('prompts', () => {
-  test('every round holds the defensive lens and leaves out redundant internal checks and untraceable holes', () => {
+  test('every round holds the defensive lens and leaves out redundant internal checks; unconfirmed holes are asked for only where others check them', () => {
     for (const debater of DEBATERS) {
       for (const prompt of [huntPrompt({ kind: 'uncommitted' }, debater, '/w/app', ''), challengePrompt({ kind: 'uncommitted' }, debater, '/w/app', [hole()])]) {
         expect(prompt).toContain('defensive programming')
         expect(prompt).toContain('a redundant check on an already-checked internal value is not a hole')
-        expect(prompt).toContain('Report only what you can trace through the code')
         expect(prompt).toContain('Do not modify any file')
       }
+      expect(huntPrompt({ kind: 'uncommitted' }, debater, '/w/app', '')).toContain('say in body which part is unconfirmed')
+      expect(challengePrompt({ kind: 'uncommitted' }, debater, '/w/app', [hole()])).toContain('Report only what you can trace through the code')
     }
   })
 
