@@ -71,18 +71,17 @@ export function renderContrast(): string {
           <div class="pain-side">
             <span class="pain-badge">よくあるイライラ 04</span>
             <h3>Read や Bash のログが何百行も流れて、今どこを触ってるか追えない</h3>
-            <p>画面がログで埋め尽くされ、変更の影響で壊れた別ファイルや PR の CI 失敗に気づけない。</p>
+            <p>画面がログで埋め尽くされ、PR の CI 失敗に気づけない。</p>
           </div>
           <div class="pain-arrow" aria-hidden="true">→</div>
           <div class="fix-side">
             <div class="fix-badges">
               <span class="fix-badge">入れた瞬間こう変わる</span>
               <code class="fix-mod-tag">tool-row</code>
-              <code class="fix-mod-tag">fog-map</code>
               <code class="fix-mod-tag">pr-lamp</code>
             </div>
-            <h3>全ログを「1呼び出し＝1行」に圧縮。未読の関連ファイルも先回り警告</h3>
-            <p>終わった処理は色付きの短い1行にスッキリ折りたたみ。編集したファイルを import しているのにまだ読んでいない箇所や、PRのマージ残り条件も常時ひと目でわかります。</p>
+            <h3>全ログを「1呼び出し＝1行」に圧縮。PR の状態も常時表示</h3>
+            <p>終わった処理は色付きの短い1行にスッキリ折りたたみ。PRのマージ残り条件も常時ひと目でわかります。</p>
           </div>
         </article>
       </div>

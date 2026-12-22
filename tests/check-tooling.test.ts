@@ -140,7 +140,7 @@ describe('copies', () => {
 
   test('names the group and the command when a file diverges or is missing', () => {
     const root = copy('copies-diverged')
-    writeFileSync(join(root, 'mods/handoff/hooks/mask.ts'), '// edited only here\n', { flag: 'a' })
+    writeFileSync(join(root, 'mods/rule-promote/hooks/mask.ts'), '// edited only here\n', { flag: 'a' })
     rmSync(join(root, store[2]!))
     const { ok, lines } = checkCopies(root)
     expect(ok).toBe(false)
@@ -152,11 +152,11 @@ describe('copies', () => {
   test('sync copies the one edited file, owner or not, over its group and restores a missing copy', () => {
     const root = copy('copies-sync')
     writeFileSync(join(root, hitShell!), '// edited in a copy\n', { flag: 'a' })
-    rmSync(join(root, store[3]!))
+    rmSync(join(root, store[2]!))
     const { ok } = syncCopies(root)
     expect(ok).toBe(true)
     for (const file of [shell, zukanShell, kachiShell]) expect(readFileSync(join(root, file!), 'utf8')).toBe(readFileSync(join(root, hitShell!), 'utf8'))
-    expect(readFileSync(join(root, store[3]!), 'utf8')).toBe(readFileSync(join(repo, store[0]!), 'utf8'))
+    expect(readFileSync(join(root, store[2]!), 'utf8')).toBe(readFileSync(join(repo, store[0]!), 'utf8'))
     expect(checkCopies(root).ok).toBe(true)
   })
 
@@ -198,53 +198,53 @@ describe('check.ts', () => {
   })
 
   test('a dependency contract change that breaks a consumer fails its types check', () => {
-    const root = staged('dependency-types', ['handoff', 'todo-agent', 'side-effect-ledger', 'done-gate', 'kachi'])
-    const passing = run([process.execPath, 'scripts/check.ts', 'validate', 'handoff'], root)
+    const root = staged('dependency-types', ['rule-promote', 'self-audit', 'done-gate', 'assertion-guard', 'hit-rate', 'zukan'])
+    const passing = run([process.execPath, 'scripts/check.ts', 'validate', 'rule-promote'], root)
     const report = /Reports: (\S+)/.exec(passing.output)![1]!
     const summary = JSON.parse(readFileSync(join(root, report, 'summary.json'), 'utf8')) as { results: { check: string; exitCode: number; reused?: true }[] }
-    expect(summary.results.find(result => result.check === 'types/handoff')).toMatchObject({ exitCode: 0 })
+    expect(summary.results.find(result => result.check === 'types/rule-promote')).toMatchObject({ exitCode: 0 })
     expect(passing.exitCode).toBe(0)
     const contract = join(root, 'mods/done-gate/types/index.d.ts')
     writeFileSync(contract, readFileSync(contract, 'utf8').replace('isFlagged: boolean', 'isFlagged: string'))
-    const failing = run([process.execPath, 'scripts/check.ts', 'validate', 'handoff'], root)
+    const failing = run([process.execPath, 'scripts/check.ts', 'validate', 'rule-promote'], root)
     expect(failing.exitCode).toBe(1)
-    expect(failing.output).toContain('FAIL types/handoff')
+    expect(failing.output).toContain('FAIL types/rule-promote')
     expect(failing.output).toContain('TS2322')
   }, 120_000)
 
   test('reuses a pass only while its inputs are unchanged, never a failure, and --fresh reruns it', () => {
-    const root = staged('reuse', ['token-lens', 'zukan'])
+    const root = staged('reuse', ['port-lantern', 'zukan'])
     const check = (...argv: string[]) => run([process.execPath, 'scripts/check.ts', 'test', ...argv], root)
-    expect(check('token-lens', 'zukan').output).toContain('(2 ran, 0 reused')
-    const again = check('token-lens', 'zukan')
+    expect(check('port-lantern', 'zukan').output).toContain('(2 ran, 0 reused')
+    const again = check('port-lantern', 'zukan')
     expect(again.exitCode).toBe(0)
     expect(again.output).toContain('(0 ran, 2 reused')
-    expect(check('--fresh', 'token-lens').output).toContain('(1 ran, 0 reused')
+    expect(check('--fresh', 'port-lantern').output).toContain('(1 ran, 0 reused')
 
-    const suite = join(root, 'mods/token-lens/tests/token-lens.test.ts')
+    const suite = join(root, 'mods/port-lantern/tests/port-lantern.test.ts')
     const original = readFileSync(suite, 'utf8')
     writeFileSync(suite, original.replace(/expect\(/, 'expect(1).toBe(2); expect('))
     for (let attempt = 0; attempt < 2; attempt++) {
-      const failing = check('token-lens', 'zukan')
+      const failing = check('port-lantern', 'zukan')
       expect(failing.exitCode).toBe(1)
       expect(failing.output).toContain('(1 ran, 1 reused')
-      expect(failing.output).toContain('FAIL test/token-lens (4 pass, 1 fail)')
+      expect(failing.output).toContain('FAIL test/port-lantern (8 pass, 1 fail)')
       expect(failing.output).toContain('Expected: 2')
       expect(failing.output).toContain('Received: 1')
-      expect(failing.output).toContain('Failed: test/token-lens')
+      expect(failing.output).toContain('Failed: test/port-lantern')
     }
     writeFileSync(suite, original)
-    expect(check('token-lens').output).toContain('(0 ran, 1 reused')
+    expect(check('port-lantern').output).toContain('(0 ran, 1 reused')
   }, 120_000)
 
   test('a failure takes back an earlier pass of the same inputs, and a set environment override is never reused', () => {
-    const root = staged('reuse-flip', ['token-lens'])
-    const suite = join(root, 'mods/token-lens/tests/token-lens.test.ts')
+    const root = staged('reuse-flip', ['port-lantern'])
+    const suite = join(root, 'mods/port-lantern/tests/port-lantern.test.ts')
     // The same bytes pass until a moment and fail after it: a gate that turns red with no input changed.
     const flipAt = Date.now() + 6000
     writeFileSync(suite, `${readFileSync(suite, 'utf8')}\ntest('flip', () => expect(Date.now()).toBeLessThan(${flipAt}))\n// reads process.env.CHECK_TOOLING_OVERRIDE\n`)
     const check = (extra: string[] = [], env: Record<string, string> = {}) => {
-      const result = Bun.spawnSync([process.execPath, 'scripts/check.ts', 'test', ...extra, 'token-lens'], { cwd: root, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, ...env } })
+      const result = Bun.spawnSync([process.execPath, 'scripts/check.ts', 'test', ...extra, 'port-lantern'], { cwd: root, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, ...env } })
       return `${result.stdout.toString()}${result.stderr.toString()}`
     }
     expect(check()).toContain('PASS 1/1 checks passed (1 ran, 0 reused')
@@ -256,26 +256,26 @@ describe('check.ts', () => {
   }, 120_000)
 
   test('a changed dependency or a new untracked file reruns the checks that read it', () => {
-    const root = staged('reuse-git', ['handoff', 'todo-agent', 'side-effect-ledger', 'done-gate', 'kachi'])
+    const root = staged('reuse-git', ['loopback', 'self-audit', 'done-gate', 'sandbox-lens', 'hit-rate', 'assertion-guard', 'zukan'])
     expect(run(['git', 'init', '-q'], root).exitCode).toBe(0)
-    const validate = () => run([process.execPath, 'scripts/check.ts', 'validate', 'handoff', 'kachi'], root)
+    const validate = () => run([process.execPath, 'scripts/check.ts', 'validate', 'loopback', 'done-gate'], root)
     expect(validate().output).toContain('(3 ran, 0 reused')
     expect(validate().output).toContain('(0 ran, 3 reused')
-    writeFileSync(join(root, 'mods/kachi/hooks/extra.ts'), 'export const extra = 1\n')
+    writeFileSync(join(root, 'mods/done-gate/hooks/extra.ts'), 'export const extra = 1\n')
     expect(validate().output).toContain('(3 ran, 0 reused')
-    writeFileSync(join(root, 'mods/handoff/hooks/extra.ts'), 'export const extra = 1\n')
+    writeFileSync(join(root, 'mods/loopback/hooks/extra.ts'), 'export const extra = 1\n')
     expect(validate().output).toContain('(2 ran, 1 reused')
   }, 120_000)
 
   test('the portable tests and mod suites run one at a time with nothing else running; the other checks run side by side', () => {
-    const root = staged('phases', ['token-lens', 'zukan', 'tool-row'])
-    const result = run([process.execPath, 'scripts/check.ts', 'all', 'token-lens', 'zukan', 'tool-row'], root)
+    const root = staged('phases', ['port-lantern', 'zukan', 'tool-row'])
+    const result = run([process.execPath, 'scripts/check.ts', 'all', 'port-lantern', 'zukan', 'tool-row'], root)
     const report = /Reports: (\S+)/.exec(result.output)![1]!
     const { results } = JSON.parse(readFileSync(join(root, report, 'summary.json'), 'utf8')) as { results: { check: string; startedMs: number; endedMs: number }[] }
     const overlaps = (a: { startedMs: number; endedMs: number }, b: { startedMs: number; endedMs: number }) => a.startedMs < b.endedMs && b.startedMs < a.endedMs
     const alone = (check: string) => check === 'portable' || check.startsWith('test/')
     const suites = results.filter(r => alone(r.check))
-    expect(suites.map(r => r.check).sort()).toEqual(['portable', 'test/token-lens', 'test/tool-row', 'test/zukan'])
+    expect(suites.map(r => r.check).sort()).toEqual(['portable', 'test/port-lantern', 'test/tool-row', 'test/zukan'])
     for (const suite of suites) expect(results.filter(r => r !== suite && overlaps(r, suite)).map(r => r.check)).toEqual([])
     const others = results.filter(r => !alone(r.check))
     expect(others.length).toBeGreaterThan(3)
@@ -284,8 +284,8 @@ describe('check.ts', () => {
   }, 120_000)
 
   test('says when a run is not the full check', () => {
-    const root = staged('scope', ['token-lens'])
-    const result = run([process.execPath, 'scripts/check.ts', 'validate', 'token-lens'], root)
+    const root = staged('scope', ['port-lantern'])
+    const result = run([process.execPath, 'scripts/check.ts', 'validate', 'port-lantern'], root)
     expect(result.exitCode).toBe(0)
     expect(result.output).toContain('Not a full check: only validate, 1 of 1 mods.')
   }, 60_000)

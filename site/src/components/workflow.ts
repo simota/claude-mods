@@ -93,7 +93,7 @@ export function renderWorkflowAndFooter(): string {
 
       <div class="faq-list reveal">
         <details class="faq-item" open>
-          <summary><span class="faq-q">29個ぜんぶ入れる必要がありますか？重くなりませんか？</span></summary>
+          <summary><span class="faq-q">21個ぜんぶ入れる必要がありますか？重くなりませんか？</span></summary>
           <div class="faq-answer">
             <p>
               いいえ、1個単位で好きなものだけ入れられます。各プラグインは完全に独立しており、画像変換や効果音再生もツールの返答を待たせない非同期処理になっているため、普段のレスポンスを邪魔しません（なお <code>self-audit</code> を入れた場合のみ、200文字以上の返答ごとにキャッシュ利用の軽量ルール照合が1回走ります）。
@@ -181,7 +181,7 @@ claude plugin install kachi --marketplace simota/claude-mods</code></pre>
 
           <div class="final-btn-row">
             <a href="#mods" class="btn btn-secondary btn-lg">
-              <span>全29種から自由に選ぶ</span>
+              <span>全21種から自由に選ぶ</span>
               ${ICONS.arrowRight}
             </a>
             <a
@@ -212,7 +212,7 @@ claude plugin install kachi --marketplace simota/claude-mods</code></pre>
           <span class="brand-tag">marketplace: simota/claude-mods</span>
         </div>
         <p class="footer-note">
-          Claude Code の手抜き完了・見落とし・ログ氾濫を自動で防ぐ 29 個の拡張プラグイン集（MIT License）。
+          Claude Code の手抜き完了・見落とし・ログ氾濫を自動で防ぐ 21 個の拡張プラグイン集（MIT License）。
         </p>
       </div>
 
@@ -221,7 +221,7 @@ claude plugin install kachi --marketplace simota/claude-mods</code></pre>
         <a href="#shift">解決できること</a>
         <a href="#architecture">3大AI同時レビュー</a>
         <a href="#showcase">達成音試聴</a>
-        <a href="#mods">全29種一覧</a>
+        <a href="#mods">全21種一覧</a>
         <a href="#setup">入れ方</a>
         <a href="#faq">よくある質問</a>
         <a href="https://github.com/simota/claude-mods" target="_blank" rel="noopener noreferrer">GitHub</a>

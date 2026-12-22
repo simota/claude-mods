@@ -68,7 +68,7 @@ export function renderPromo(): string {
           </button>
           <button type="button" class="chapter-btn" data-seek="27.5" data-seek-end="99">
             <code>0:27</code>
-            <span>全29種まとめ・導入</span>
+            <span>全21種まとめ・導入</span>
           </button>
         </div>
       </div>

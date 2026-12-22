@@ -35,7 +35,7 @@ export interface CockpitScenario {
   defaultPrompt: string;
 }
 
-// 100% source-faithful strings derived from mods/{done-gate,tool-row,fog-map,assertion-guard,review-mods,kachi}/hooks/
+// 100% source-faithful strings derived from mods/{done-gate,tool-row,assertion-guard,review-mods,kachi}/hooks/
 export const COCKPIT_SCENARIOS: readonly CockpitScenario[] = [
   {
     id: 'guard',
@@ -86,18 +86,18 @@ export const COCKPIT_SCENARIOS: readonly CockpitScenario[] = [
         action: 'dismiss',
       },
     },
-    statusLine: '🟡 PR #42 · ✓4 ✗1 · マージまであと2  │  TODO(agent): 1',
+    statusLine: '🟡 PR #42 · ✓4 ✗1 · マージまであと2',
     defaultPrompt: '',
   },
   {
     id: 'sight',
     tabIndex: '②',
     tabLabel: 'テスト改ざん検知',
-    modBadge: 'assertion-guard + fog-map + tool-row',
+    modBadge: 'assertion-guard + tool-row',
     accentColor: '#8FBCB0',
     problem: 'テストを通すために expect(...).toEqual を勝手に toBeDefined に緩めてごまかした',
-    outcome: 'テスト弱体化を差分から即検知。まだ読んでいない import 元ファイルも地図で警告します',
-    caption: '数百行のツール出力も自動で1行に圧縮（tool-row）。どこを触ってどこが未確認か一目でわかります。',
+    outcome: 'テスト弱体化を差分から即検知。「理由を尋ねる」を押すだけで依頼文が入力欄に入ります',
+    caption: '数百行のツール出力も自動で1行に圧縮（tool-row）。どこを触ったか一目でわかります。',
     toolRows: [
       {
         icon: 'edit',
@@ -118,12 +118,6 @@ export const COCKPIT_SCENARIOS: readonly CockpitScenario[] = [
         ],
       },
     ],
-    paneTitle: '影響ファイルマップ (/map ペイン)',
-    paneLines: [
-      { text: '🗺 探索率 38%  ████████░░░░░░░░░░░░  読 27 · 編 4 · ✗ 0 / 82', bold: true },
-      { text: '  ▾ mods/pr-lamp/hooks/   ● lamp.ts  +43 −2 ★', color: '#FABD2F' },
-      { text: '⚠ lamp.ts を import しているが未読: mods/pr-lamp/hooks/register.tsx', color: '#FABD2F', bold: true },
-    ],
     band: {
       color: '#FABD2F',
       text: '🛡 テストを弱めた可能性 1件 (lamp.test.ts) — toEqual → toBeDefined に緩和',
@@ -137,7 +131,7 @@ export const COCKPIT_SCENARIOS: readonly CockpitScenario[] = [
         action: 'dismiss',
       },
     },
-    statusLine: '🗺 探索 38% · ●4 · ⚠1  │  🏮 ● :5173',
+    statusLine: '🏮 ● :5173',
     defaultPrompt: '',
   },
   {
@@ -180,7 +174,7 @@ export const COCKPIT_SCENARIOS: readonly CockpitScenario[] = [
         action: 'focus-pane',
       },
     },
-    statusLine: '🔍 review 2件  │  🧪 CI ✓ 3/3 1:12',
+    statusLine: '🔍 review 2件',
     defaultPrompt: '',
   },
   {

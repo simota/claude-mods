@@ -17,7 +17,6 @@ Personal Claude Code mods (function-hook plugins), published as one marketplace.
 | `agent-pane` | Live pane of the session's subagents: running ones with elapsed time, finished ones with result and duration |
 | `done-gate` | Flags unverified edits, stops repeated failing commands, and blocks git --no-verify |
 | `sandbox-lens` | Tallies sandbox denials seen in Bash output and reports them with /sandbox-report |
-| `todo-agent` | Collects #TODO(agent) follow-ups from Claude's replies into a per-project list with a /todos pane; one press puts an item, or all of them, into the prompt for Claude, and a 完了 pressed by mistake can be undone |
 | `tool-row` | Redraws finished tool-call rows in the terminal as one compact line with a Nerd Font icon, Gruvbox colors and a short stat |
 | `image-preview` | Thumbnails of the images a session writes, reads or generates: under the tool's row in the terminal, and in an /images pane |
 | `self-audit` | After each turn, a cached fork of the conversation audits Claude's own reply against the CLAUDE.md reporting rules and flags violations above the prompt |
@@ -26,27 +25,19 @@ Personal Claude Code mods (function-hook plugins), published as one marketplace.
 | `loopback` | Feeds what self-audit, done-gate and sandbox-lens found back to Claude beside the next prompt, instead of only showing it to the person, skipping rules hit-rate found mostly wrong; off by default |
 | `zukan` | Error book: catches the errors Bash commands hit across sessions and repos, records what got past each one, and when one comes back tells Claude and the person how it was fixed last time |
 | `pr-lamp` | The current branch's pull request as a lamp: checks, review, unresolved threads and what is left before a merge, in the status line and a `/pr-lamp` pane; red checks and new review comments go to Claude beside the next prompt |
-| `fog-map` | Exploration map: the repository as a tree under fog, cleared where Claude read and marked where it edited, made a file or hit an error, with the importers an edit may have broken unseen; `/map` |
 | `assertion-guard` | Catches edits that weaken tests to pass: assertions removed, expectations loosened or rewritten, tests skipped, errors swallowed; asks Claude for the reason beside the edit |
 | `negative-space` | When an edit adds authorization, validation or error handling, lists the refusal and boundary-value tests no test touched this session covers; `/negative-space` |
-| `mutation-tap` | `/mutate` runs a mutation test limited to the lines changed since HEAD and lists the mutants the tests did not catch |
-| `perf-delta` | `/perf` compares a benchmark before and after (a saved baseline, or a git ref in a temporary worktree): median time, peak memory, spread, and whether the change beats the noise |
 | `port-lantern` | The dev servers the session started: URL, port, whether each still listens, and their latest log lines, in the status line and `/ports` |
 | `artifact-shelf` | A shelf of what sessions made (CSV, PDF, HTML, video, patches…), tied to the call and request that made each; `/shelf` searches by kind, word and time |
 | `side-effect-ledger` | A ledger of what a git diff never shows (push, publish, deploy, PRs, API writes, messages) with outcome, how to undo, and whether the undo was checked; `/ledger` |
-| `visual-diff` | Compares browser screenshots of the same URL and size before and after an edit: side by side, a map of changed cells, regions, and the edits in between; `/vdiff` |
-| `journey-trace` | Records Claude's browser actions and the expected states as a replayable recipe; `/journey md` for a bug report, `/journey e2e` for a Playwright draft |
 | `hit-rate` | Gives each finding of done-gate, assertion-guard, self-audit and zukan a later verdict from what the session did next, keeps each rule's precision across sessions, and names the rules loopback stops feeding; `/hit-rate review` samples 20 logged verdicts with their evidence for a hand check; off by default |
-| `token-lens` | Checks an element's actual colours, spacing and type against the project's design tokens and lists off-token values with the nearest token; `/token-lens <selector>` |
 | `kachi` | When a check you broke turns green after a real fix, the band above the prompt sweeps green once with a short click, and the result row keeps the score: how many tries, how long it stayed red. Silent the rest of the time, but for one dim line under a check's first red |
 | `review-mods` | Three second opinions in one press: the band above the prompt reviews the current diff with `claude`, `codex` and `agy` in parallel, none allowed to edit, merges their findings into one list naming who found each, shows the top finding and the count, and puts the findings into the prompt for Claude to fix when asked; `/review-mods` lists them |
 | `defense-debate` | A defensive-programming debate over the branch's diff in one press: `claude`, `codex` and `agy` each hunt the holes alone, none allowed to edit, then challenge each other's holes, and each raiser defends or withdraws what was objected to; the band shows the top surviving hole with how many are confirmed, disputed and withdrawn, and puts the surviving holes into the prompt for Claude to close when asked; `/defense-debate` shows the whole debate |
 | `design-duel` | A design contest in one command: `/design-duel <topic>` has `claude`, `codex` and `agy` each propose a design alone, none allowed to edit, then score each other's proposals under anonymous labels with their strongest objection; the band names the winner by the tallied scores, and puts the winning design into the prompt for Claude to build when asked |
-| `ci-rehearsal` | CI before the push, in one press: the band above the prompt runs the push workflows locally with `runthrough`, shows the failing job and step with the count, and puts the failures and their log tails into the prompt for Claude to fix when asked; `/ci` lists every job |
 | `stack-dock` | The repository's devrouter stack in one press: the band above the prompt says whether it is unset, stopped or up, starts it with `devrouter up`, shows each service's URL and health in the status line and `/stack`, and puts doctor's findings and the failing logs into the prompt for Claude to fix when asked |
 | `doc-preview` | Previews the documents Claude writes in [docview](https://github.com/simota/docview): the band above the prompt offers the Markdown, diagram, data or HTML file a turn changed and opens it in the browser at the edited line; the open tab follows later edits by itself; `/docview` lists them |
 | `rule-promote` | Counts what self-audit, done-gate and assertion-guard flag across sessions; a rule flagged again and again is offered above the prompt as a standing rule, and once approved it goes into the system prompt from the next session; `/rule-promote` |
-| `handoff` | Picks up where the last session in this repository left off: its last ask, open TODO(agent) items, side effects whose undo nobody checked, checks left red and unverified edits, shown above the prompt and put into it in one press; `/handoff` |
 
 ## Install
 
@@ -98,16 +89,6 @@ A check must finish in the foreground. Being launched in the background, interru
 - `/sandbox-report reset` clears the record.
 - Hints only: it never changes sandbox settings. A loopback or private address keeps its port in the hint (`127.0.0.1:3000`), since an entry without a port opens every port.
 - A `<sandbox_violations>` block, and `Operation not permitted` lines a program printed about itself, are read. For a command that succeeded or was interrupted, the block is taken from where the engine puts it, apart from the command's own output, so one inside a shown file or page is ignored even when it ends the output. A failed command keeps only its error text: the block that ends it (before an agent-proxy note) is read, and there a block the command printed itself cannot be told from the harness's. Credentials in the example command (tokens, passwords, `Authorization`/`Cookie` and other credential headers such as `X-API-Key`, URL userinfo, keys in env assignments including run-together names such as `PGPASSWORD`, known key shapes) are masked. Each section shows the top 10; when the record is full (200), the least recently seen entry gives way.
-
-### todo-agent
-
-- Lines starting with `#TODO(agent): <action>` (after an optional quote or list bullet) in Claude's main-loop replies are collected per project (repo root or cwd). A mention inside a sentence, a table or inline code is not a TODO; subagent replies are ignored.
-- `/todos` opens the pane of this project's open items, newest first, each with two buttons:
-  - **Claude に頼む** puts an ask for that item into the prompt at the cursor, for you to edit and send. The ask has Claude check the current state first and say when the item is already done or no longer needed. With two or more items open, **すべて頼む（N）** puts them all in one ask (the first 20 listed, the rest counted). Asking does not mark anything done. When the prompt cannot take it (a dialog holds it), a toast says so and nothing changes.
-  - **完了** marks the item done. It moves to **最近完了** under the list (this project's last five done in the pane), where **戻す** puts it back among the open items, in this or a later session. When the same text is open again (it came back in a later reply), 戻す leaves it done and says so instead of listing it twice. Items done before 0.2.0 carry no done time and are not listed there.
-- Each change is a conditional write on the version of the list it read: when another session wrote in between, the change is made again on what that session stored, so neither side's items or presses are lost. A save that still fails is said in a toast, and the pane keeps showing the item as it was; press again. An older todo-agent writing the same list from another session does not take part in this check.
-- `/todos all` lists every project's open items as text, marked as stored data.
-- The status line shows `TODO(agent): N` while the project has open items.
 
 ### tool-row
 
@@ -228,32 +209,6 @@ Which pull request: the one a Bash command of the session last worked on (`gh pr
 
 It asks `gh` (`gh pr view`, and `gh api graphql` for review threads) at session start, right after a Bash `git push`, `git checkout`, `gh pr create` and the like, every minute while a check runs or after a push, and every five minutes otherwise; it stops once the pull request is merged or closed. Without an origin remote, `gh`, or a pull request for the branch it shows nothing, and `/pr-lamp` says why. `gh` runs on the host, outside the Bash sandbox, with your `gh auth`.
 
-### fog-map
-
-The repository as a map under fog, cleared as Claude works through it:
-
-```
-🗺 探索率 31%  ██████░░░░░░░░░░░░░░  読 23 · 編 9 · ✗ 2 / 101
-▾ mods/
-  ▾ pr-lamp/
-    ▾ hooks/
-      ● lamp.ts  +43 −2  編集 4回
-      ✗ register.tsx  +59 −16  編集 6回  エラー 1  ★
-  ▸ loopback/  ○●
-  ░ agent-pane/  ░ browser-cam/  ░ done-gate/  …8
-⚠ 編集したファイルを import しているが未読: mods/pr-lamp/tests/pr-lamp.test.ts
-```
-
-`░` nothing touched yet, `○` read (Read, or `cat`, `sed`, `grep`… in Bash), `●` edited (Edit, Write, NotebookEdit, `sed -i`), `✚` made by the session, `✗` named with a line number by a failed Bash command since its last edit, `★` the file touched last. A directory holding an edit, a new file or an error is open; one only read is closed with its marks beside it; untouched directories and files at a level share one fog row.
-
-Two warnings, each a likely oversight: a file edited without being read, and a file that imports an edited one (JS/TS and Python, found by `git grep`) that was never opened. A very large repository's file list is cut to what one state value holds (3 M characters of paths), so it is still mapped, partly.
-
-- `/map` opens the pane
-- The status line shows `🗺 31% · ●9 · ✗2 · ⚠1` only while there is an error or a warning, and clears otherwise
-- A toast at 25, 50, 75 and 100% explored, and when an edit first reaches a new area (`🗺 新しい区域を開拓: mods/zukan/`)
-
-The map is the session's, subagents' calls included; files outside the repository are not mapped. Explored is touched files over `git ls-files`, read again after a checkout, pull, `mv` or `rm`. Outside a git repository only the edit count is shown. A failed command's output is read once, in time linear in its length, before its result goes back.
-
 ### assertion-guard
 
 On each Edit, Write or MultiEdit it diffs the whole file before and after the call, so an assertion moved within the file is no removal, and one only reformatted (spaces around punctuation, a closing `;` or `,`, and `'…'` for `"…"` in languages that read them alike) is no rewrite; a change inside a string still is. In test files (by name, or a Rust file with a test module anywhere in it) it flags assertions removed or commented out, a strict matcher turned weak (`toEqual` → `toBeDefined`, `assertEqual` → `assertTrue`, `toThrow(X)` → `toThrow()`), an assertion now about a literal (`expect(true).toBe(true)`), the same assertion now expecting another value or the opposite (`toBe` → `not.toBe`), and tests skipped or focused (`it.skip`, `@pytest.mark.skip`, `#[ignore]`, `t.Skip`). In any file but prose (`.md`, `.txt`, `.rst`, `.adoc`) it flags errors newly swallowed (`catch {}`, `.catch(() => undefined)`, `except: pass`, `|| true`); one named in a comment (`// or || true`, a doc block, `/* … */`, `# …`) is not.
@@ -263,32 +218,6 @@ Findings ride beside the edit's result, quoted as data, asking Claude to state e
 ### negative-space
 
 Edits to source files that add authorization (`isAdmin`, `permission`, `403`…), input validation (`validate`, `z.string().max(40)`, `if (x > 100)`…) or error handling (`catch`, `raise`, `Err(`…) become triggers. Words inside a string or a regex literal (`/permission denied/`) and `Math.max(`/`Math.min(`, which only clamp a value, do not. After the turn, a band lists what the tests touched this session (edited or read, matched to the source by file stem; each held as what it tries, its names and its numbers, Read's line numbers left out, under 1.5 MB in all, a test some trigger's file needs kept longest) do not yet try: the refusal, the invalid input, the failure, and each bound N as N-1/N/N+1. A case counts as tried only when such a test both tries it (`403`, `invalid`, `toThrow`…) and names what changed: the function the trigger sits in or a name on its line. **Claude に頼む** puts the list in the prompt; **不要** dismisses it. `/negative-space` lists all candidates.
-
-### mutation-tap
-
-`/mutate [test command]` takes the lines changed since HEAD (`git diff -U0`, and every line of a new file not yet added: up to 20 such files of up to 200 KB each), makes small mutants of them (comparisons flipped, `&&`↔`||`, booleans, `!` dropped, `+`↔`-`, constants +1; strings, comments and imports left alone), and runs the tests once per mutant after a passing baseline, all in a copy of the repository under `$TMPDIR/claude-mutation-tap/` (`~/.cache/claude-mutation-tap/` where `TMPDIR` is unset) (a copy-on-write clone with `cp -c` on APFS or `cp --reflink` where the file system has it, a plain copy otherwise; dependencies and build output come along). The working tree is never written, so edits, commits and dev servers meanwhile see nothing of it. The copy is removed at the end, or after a reload or crash by a session starting once its run has been quiet for 30 minutes (never one another session is running in; a copy an earlier version left, which records only when it was made, after 3 hours). A run whose copy is taken away, even in part, fails rather than counting its mutants as caught. Compiled Python is dropped from the copy and not written while tests run, so a mutant never runs the bytecode of the line before it. When every mutant survives, the pane says the tests may be reading the original tree rather than the copy (an editable install, an absolute path, a prebuilt `dist`). The pane lists the survivors: mutants the tests did not catch. `/mutate show`, `/mutate stop`.
-
-| Option | Default | |
-| --- | --- | --- |
-| `maxMutants` | `20` | spread across changed lines |
-| `timeoutSec` | `300` | a run past it counts as caught |
-| `testCommand` | `""` | guessed from Makefile, package.json, Cargo.toml, go.mod, pyproject.toml, Package.swift |
-
-The copy takes disk space and time where no clone is possible (a large `node_modules` on a non-APFS disk). Tests run on the host, outside the Bash sandbox.
-
-### perf-delta
-
-- `/perf <command>`: one warm-up and N measured runs; the first time saves a baseline, later runs compare with it (a baseline belongs to the command and the folder it ran in)
-- `/perf base <command>`: measure and save as the baseline
-- `/perf ref <git-ref> <command>`: run the ref in a temporary `git worktree` (a folder `mktemp` makes, in the same folder below the top as the session), then the working tree (dependencies not in git, such as `node_modules`, are missing there); the worktree is locked while it runs; one git cannot remove is deleted with its own registration (never `git worktree prune`, which would drop your worktrees whose folders are away), and one a run cut short left is removed by a later session start after 48 hours
-- `/perf show`, `/perf clear [command]`
-
-Time and peak memory come from `/usr/bin/time` (`-l` on macOS, `-v` on GNU). The report gives median, ±stdev, CV and range per side; a difference counts only beyond twice the larger stdev and 1%, with at least 3 runs a side (fewer is reported as too few to judge), and a side with CV over 10% is flagged unsteady. A folder missing at the ref, or a command that cannot start, is said as such.
-
-| Option | Default | |
-| --- | --- | --- |
-| `runs` | `5` | at least 3 |
-| `timeoutSec` | `300` | |
 
 ### port-lantern
 
@@ -301,18 +230,6 @@ Files a call made, with data, document, image, video, audio, patch or archive ex
 ### side-effect-ledger
 
 Bash commands and tool calls that change things outside the working tree: `git push` (the undo written from what push printed: `git push --force-with-lease=main:<new> origin <old>:main`, or `--delete` for a new branch; each push of a chained command gets its own remote's refs, and `git -C dir push` counts), `gh pr|issue|release|repo …`, `gh api -X POST…`, npm/cargo/PyPI/gem publish, docker push, kubectl, helm, terraform, pulumi, cdk, vercel, netlify, fly, wrangler, firebase, gcloud, aws, `curl -X POST|PUT|PATCH|DELETE` to a non-local host, scp/rsync to a remote, MCP tools that create/update/send, and Artifact publish/delete. A failed call gets no undo, except where a part may already have applied (a push keeps the refs it moved; failed infrastructure says it may be partly applied and to check its state first). An undo names what pointed the command elsewhere (`KUBECONFIG`, `HELM_NAMESPACE`, `GH_REPO`, `kubectl --context/-n`), never a token. Dry runs (`--dry-run`, `git push -n`) and reads (`kubectl rollout status`, `terraform state list`, `wrangler pages dev`) are not recorded. Each entry keeps its outcome (failures too), how it would be undone and how hard that is; an undo never deletes what may have existed before: a close or delete (`gh pr close <url>`, `gh release delete`, `gh repo delete`, `helm uninstall`) is given only when the output says this call made it (the last URL, the release's own tag, no "already exists"; not when a second gh or helm command in the same line could have printed it), since a failure behind `| tail` or `|| true` exits 0; `gh pr close` keeps the head branch and `gh release delete` the tag; names the remote by the URL git printed when the push ran in another directory (`cd`, `git -C`, a subshell), and names a sha to force back only when the output surely belongs to that one push. In `/ledger` each is marked **確認済みにする** or **不要** once its undo has been checked; the status line shows only the session's succeeded calls whose undo is not easy and still unchecked, and clears when there are none (a plain push stays in `/ledger` alone). Such calls an earlier session left in this repository are carried forward for 14 days: the status line adds `繰越 N` (`📒 取消未確認 1 · 繰越 2`), a toast names them once as the session starts, and `/ledger` lists them first under 繰越. Credentials in a command (`Authorization` and other credential headers, `token=`, `NAME_TOKEN=`, `PGPASSWORD=`, JSON `"api_key": "…"`, known key shapes) are masked as zukan does before anything is kept. Kept per repository across sessions (300), each field held short (a label to 200 characters, an undo to 600, colour codes dropped). The store holds 4 MiB of JSON in all, so before each write the ledgers are held to 12 and to 3.5 M characters together: other repositories' ledgers leave, one with no unchecked undo of a call that did something first, then the least recently written; the current one is cut to its newest entries past 1.5 M. A path too long for a store key keeps its tail and a hash. A write refused for room (an index another version left low) builds the index again from every ledger and is tried once more.
-
-### visual-diff
-
-Each Claude in Chrome screenshot is kept as PNG with its URL and size (in `$TMPDIR/claude-visual-diff/<session>`, else `~/.cache/…`; both folders made private and checked to be yours and no link; removed at session end, and a killed session's folder by a later start once a day untouched; a running session touches its own every hour (again after a plugin reload), so it is kept while idle, though not across a day the machine sleeps). The URL is the last navigation's; after a click, a key or a form input, which may have left the page, it is asked of Claude in Chrome's tab listing for the tab shot, and a shot whose URL cannot be told is kept but never compared. A new one is compared with the last of the same URL and size taken before an edit (or the previous one, or a baseline set with `/vdiff base`): both scaled to 320 px with `sips` (or ImageMagick), a 32-column grid of cells that changed, the changed regions in page pixels, and the files edited in between. `/vdiff` opens the pane: both pictures side by side in the terminal (kitty graphics), the change map and the regions elsewhere. `/vdiff clear` removes the baselines.
-
-### journey-trace
-
-Claude in Chrome navigations, clicks, typing, keys, form fills and scrolls are recorded as steps; elements named by `find`/`read_page` keep their role and name. Expected states come from `/journey expect <text>` and from Claude through the tool `mcp__journey-trace__expect`. `/journey start [name]`, `stop`, `resume`, `clear`; `/journey md` copies a bug report (steps, expected, actual to fill in, environment), `/journey e2e` a Playwright test where coordinate-only clicks are left as TODOs. A secret is never kept: a value filled into a field named as one (password, token, OTP, PIN, security code…), text typed while such a field has the focus, and text shaped like a known key are recorded as `***`, the report saying so and the test reading `process.env.JOURNEY_SECRET_n`; where the field is not known (after Tab or Enter, a click by coordinates, a new page), text that reads as a password or a one-time code is too. In a URL, secret parameters in the query and the fragment (`token`, `signature`, `sessionId`…, `code` on a callback page), key-shaped text in the path and the user part are masked. A fill into a select or a checkbox is written as `selectOption` or `check`.
-
-### token-lens
-
-Tokens are read from the repository's stylesheets (`--name:` custom properties, SCSS `$variables`) and tokens JSON (`$value`/`value`), references resolved. `/token-lens <selector>` (or, with no argument, the text selected in the page) runs a script in the tab Claude drives through Claude in Chrome's `javascript_tool` and checks up to five elements' colour, background, border, margin, padding, gap, radius, font family, size, weight, line height and letter spacing: equal to a token, or an off-token value with the nearest token and how far off. `/token-lens tokens` counts what was found; `/token-lens reload` reads them again.
 
 ### hit-rate
 
@@ -457,26 +374,6 @@ A duelist that fails (not logged in, not on `PATH`, its own error, an answer off
 | `revise` | `false` | adds the revise round and a second scoring |
 | `timeoutMin` | `30` | the duelists still running after this many minutes, all rounds together, are stopped, and fail |
 
-### ci-rehearsal
-
-Needs [runthrough](https://github.com/simota/runthrough) on `PATH`, and Docker running unless `mode` says otherwise. While `runthrough -n <event>` plans jobs for the event on this branch (its branch and tag filters applied), the band above the prompt shows `CI 未確認 · push 3 jobs [ 走らせる ]`. When the event triggers nothing here (a `pull_request`-only repository, or `push` filtered to `main` on another branch), the band offers the first event `runthrough -l` lists that does, saying so: `CI 未確認 · pull_request 2 jobs（push では走らない）`. One press runs `runthrough push --json --no-history --no-cache-server` on the working tree, uncommitted and untracked changes included (`scope: committed` adds `--committed`); the band then shows the elapsed time, the job running and how many are done, with 止める. Without Docker the band says so and offers host で走らせる for that one run; it never switches to the host by itself.
-
-When it ends, a pass shows `CI ✅ 3/3 1:12`; a failure shows the first failing step and how many more (`CI ❌ CI / test › Run npm test · ほか1件`), and a toast says how many. **Claude に頼む** puts each failure with its last 40 log lines into the prompt, quoted as data, for you to send; nothing is sent by itself. **詳細** and `/ci` open the pane: every job's result, each failure's log tail, 直させる (that one alone) and このジョブだけ (reruns it with `-j`). `/ci-run` starts a run as the button does. The status line keeps `CI ✅`, `CI ❌ 2` or `CI 古い`.
-
-The tree is measured again after each turn; once it changes, the result is marked 古い and the band offers a run again. 閉じる hides the band until the tree changes. A run that ends without runthrough's summary says why (its last error line) with 再試行. runthrough reads `.secrets`, `.vars` and `.env` as it does by default and masks secrets in its logs; the mod never passes `--insecure-secrets`. In `host` mode the workflows' commands run on this machine, outside any container. Nothing is kept past the session.
-
-A single-job rerun is labelled as a partial result on the band, status line and pane. It keeps the other known failures and offers a full run; its success does not establish that the whole workflow passes. Results from a different tree remain marked old. With `scope: committed`, planning and event selection also read HEAD, just as execution does. A failed tree measurement is shown as an error, rather than leaving an old success current; untracked names containing quotes or newlines and symbolic links are included.
-
-An incomplete or inconsistent summary, an exit status that disagrees with it, or a failed or truncated job plan is an error. A complete final JSON record is accepted without a trailing newline; malformed final JSON is an error. Closing that error hides the band but does not restore an earlier success as the current result. A job that runthrough formally passes through `continue-on-error` is not kept as a failure just because its earlier logs contain an error. Worktree freshness uses the same repository-wide Git measurement as review-mods, including root and sibling untracked files when the session starts in a subdirectory, their raw bytes and tracked binary identities.
-
-| Option | Default | |
-| --- | --- | --- |
-| `mode` | `container` | `container` (Docker), `host` (`--host`: on this machine) or `apple-container` (`--engine container`, macOS 26+) |
-| `scope` | `worktree` | `committed`: run the HEAD commit as a push would (`--committed`) |
-| `event` | `push` | the event that triggers the workflows; another listed one is used when it triggers nothing on this branch |
-| `auto` | `off` | `turn-end`: run when Claude's turn ends with the tree changed since the last result |
-| `timeoutMin` | `20` | a run still going after this many minutes is stopped |
-
 ### stack-dock
 
 Needs [devrouter](https://github.com/simota/devrouter) on `PATH` and Docker. At session start, after a turn that edited `devrouter.yaml`, a compose file, `package.json` or `pnpm-workspace.yaml`, and after any `devrouter` or `docker compose` command Claude runs, the mod runs `devrouter doctor` on the repository root (read-only) and reads `~/.devrouter/registry.json`. The band above the prompt then shows one state: `devrouter · app 2 services [ 起動 ]` when the stack is ready but stopped; `devrouter · 未設定（compose あり）` with init で生成 (`devrouter init`, never `--force`; only when a compose file exists) and Claude に作らせる (a prompt, after devrouter's `prompts/generate-config.md`, to write `devrouter.yaml` and `docker-compose.devrouter.yml`); `devrouter ❌ doctor: …` for another doctor error; or `Docker が動いていません` with 再確認. Nothing is drawn without devrouter, or when the root has no devrouter config, compose file or workspace.
@@ -531,19 +428,6 @@ The standing rules go into the system prompt as one section, `rule-promote:rules
 | `minSessions` | `3` | different sessions before a rule is offered |
 
 Cost: the standing rules ride as input on every request, a few lines each.
-
-### handoff
-
-On by default. At the end of each turn, and when the session ends, it keeps what the session leaves in its repository (git's top level, else the cwd): the last prompt you typed (credentials masked, cut to 300 characters), the turns completed, todo-agent's open items, side-effect-ledger's successful operations whose undo nobody checked, kachi's checks still red and done-gate's unverified flag, up to five of each. A session where nobody typed leaves the last record as it was. One record is kept per repository, the newest 30 repositories.
-
-The next session started in that repository shows the record above the prompt: 前回の続き（3 時間前）: 「パーサのエラー位置を直して」 · TODO 1 · 未確認の外部操作 1 · 赤いチェック 1. 続きを入れる puts a brief of it into the prompt for you to edit and send (the brief asks Claude to check the current state first); 閉じる, or typing anything else, takes the band down. A resumed session is not offered its own record. A mod that is not installed contributes nothing.
-
-- `/handoff` prints the brief of the last session here.
-- `/handoff clear` forgets this repository's record.
-
-| Option | Default | |
-| --- | --- | --- |
-| `enabled` | `true` | |
 
 ### Persisted evidence
 

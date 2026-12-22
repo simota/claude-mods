@@ -15,7 +15,7 @@ export function renderFullDocument(): string {
     alternateName: 'simota-mods',
     url: 'https://simota.github.io/claude-mods/',
     description:
-      'Claude Code の「テスト未実行での完了」「勝手なテスト削除」「単一AIの見落とし」「大量ログの氾濫」を自動で止める29個の拡張プラグイン集。1個から後付け可能。',
+      'Claude Code の「テスト未実行での完了」「勝手なテスト削除」「単一AIの見落とし」「大量ログの氾濫」を自動で止める21個の拡張プラグイン集。1個から後付け可能。',
     codeRepository: 'https://github.com/simota/claude-mods',
     license: 'https://opensource.org/licenses/MIT',
     programmingLanguage: ['TypeScript', 'TSX'],
@@ -55,7 +55,7 @@ export function renderFullDocument(): string {
   <meta property="og:title" content="claude-mods — Claude Code の「手抜き完了」と「見落とし」を自動で止める" />
   <meta
     property="og:description"
-    content="未テスト完了・テスト改ざんの自動ブロック、Claude・Codex・Antigravity の3大AI同時レビュー、ログ1行圧縮、バグ解決音 kachi。1個から入れられる全29種の拡張プラグイン。"
+    content="未テスト完了・テスト改ざんの自動ブロック、Claude・Codex・Antigravity の3大AI同時レビュー、ログ1行圧縮、バグ解決音 kachi。1個から入れられる全21種の拡張プラグイン。"
   />
   <meta property="og:image" content="https://simota.github.io/claude-mods/assets/images/og-card.jpg" />
   <meta property="og:image:width" content="1200" />
@@ -64,7 +64,7 @@ export function renderFullDocument(): string {
   <meta name="twitter:title" content="claude-mods — Claude Code の「手抜き完了」と「見落とし」を自動で止める" />
   <meta
     name="twitter:description"
-    content="毎回「テスト回した？」と聞き直す見張り役を卒業。1コマンドで後付けできる Claude Code 専用プラグイン29選。"
+    content="毎回「テスト回した？」と聞き直す見張り役を卒業。1コマンドで後付けできる Claude Code 専用プラグイン21選。"
   />
   <meta name="twitter:image" content="https://simota.github.io/claude-mods/assets/images/og-card.jpg" />
 

@@ -19,7 +19,7 @@ export function renderHeader(): string {
         <a href="#shift" class="nav-link">解決できること</a>
         <a href="#architecture" class="nav-link">3大AIレビュー</a>
         <a href="#showcase" class="nav-link">達成音試聴</a>
-        <a href="#mods" class="nav-link">全29種一覧</a>
+        <a href="#mods" class="nav-link">全21種一覧</a>
         <a href="#setup" class="nav-link">入れ方</a>
         <a href="#faq" class="nav-link">FAQ</a>
       </nav>
@@ -74,7 +74,7 @@ export function renderHeader(): string {
         </a>
         <a href="#mods" class="mobile-nav-link">
           <span class="mobile-nav-num">05</span>
-          <span>全29プラグイン一覧・コマンド作成</span>
+          <span>全21プラグイン一覧・コマンド作成</span>
         </a>
         <a href="#setup" class="mobile-nav-link">
           <span class="mobile-nav-num">06</span>

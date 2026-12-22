@@ -1,6 +1,6 @@
 {
   "name": "simota-mods",
-  "description": "Personal Claude Code mods: agent pane, quality gate, sandbox denial report, TODO(agent) list, compact tool rows, image preview, quick actions, self-audit, browser cam, prompt coach, loopback, error book, pull request lamp, exploration map, assertion guard, negative-space tests, mutation tap, perf delta, port lantern, artifact shelf, side-effect ledger, visual diff, journey trace, token lens, hit rate, earned-green click, three-way review (claude, codex, agy), three-way design contest, local CI rehearsal, devrouter stack dock, docview document preview, standing rules from recurring findings, session handoff",
+  "description": "Personal Claude Code mods: agent pane, quality gate, sandbox denial report, compact tool rows, image preview, quick actions, self-audit, browser cam, prompt coach, loopback, error book, pull request lamp, assertion guard, negative-space tests, port lantern, artifact shelf, side-effect ledger, hit rate, earned-green click, three-way review (claude, codex, agy), three-way design contest, devrouter stack dock, docview document preview, standing rules from recurring findings",
   "owner": {
     "name": "simota"
   },
@@ -19,11 +19,6 @@
       "name": "sandbox-lens",
       "source": "./mods/sandbox-lens",
       "description": "Tallies sandbox denials seen in Bash output and reports them with /sandbox-report"
-    },
-    {
-      "name": "todo-agent",
-      "source": "./mods/todo-agent",
-      "description": "Collects #TODO(agent) follow-ups from Claude's replies into a per-project list with a /todos pane; one press puts an item (or all) into the prompt for Claude, and 完了 can be undone."
     },
     {
       "name": "tool-row",
@@ -66,11 +61,6 @@
       "description": "The current branch's pull request as a lamp: checks, review, unresolved threads and what is left before a merge, in the status line and a /pr-lamp pane; red checks and new review comments fed to Claude beside the next prompt"
     },
     {
-      "name": "fog-map",
-      "source": "./mods/fog-map",
-      "description": "Exploration map: the repository as a tree under fog, cleared where Claude read, marked where it edited, made a file or hit an error, with the importers an edit may have broken unseen; /map"
-    },
-    {
       "name": "assertion-guard",
       "source": "./mods/assertion-guard",
       "description": "Catches edits that weaken tests to make them pass: assertions removed, expectations loosened or rewritten, tests skipped, exceptions swallowed; asks Claude for the reason beside the tool's result and keeps a band until the person has checked it"
@@ -79,16 +69,6 @@
       "name": "negative-space",
       "source": "./mods/negative-space",
       "description": "When an edit adds authorization, input validation or error handling, lists the refusal, invalid-input, failure and boundary-value tests that no test touched this session covers yet; a band after the turn and /negative-space"
-    },
-    {
-      "name": "mutation-tap",
-      "source": "./mods/mutation-tap",
-      "description": "/mutate runs a mutation test limited to the lines changed since HEAD: each small change to the code (a flipped comparison, && for ||, a constant) is run against the tests, and the ones the tests did not catch are listed"
-    },
-    {
-      "name": "perf-delta",
-      "source": "./mods/perf-delta",
-      "description": "/perf runs a benchmark command several times and compares it with its baseline (saved earlier, or a git ref run in a temporary worktree): median wall time, peak memory and the spread of the runs, and whether the difference is larger than the noise"
     },
     {
       "name": "port-lantern",
@@ -104,21 +84,6 @@
       "name": "side-effect-ledger",
       "source": "./mods/side-effect-ledger",
       "description": "A ledger of what a git diff never shows: pushes, publishes, deploys, pull requests, releases, API writes and messages sent, each with its outcome, how it would be undone, and whether that undo has been checked; /ledger"
-    },
-    {
-      "name": "visual-diff",
-      "source": "./mods/visual-diff",
-      "description": "Compares the browser screenshots Claude takes of the same URL at the same size, before and after an edit: both side by side, a map of the cells that changed, the changed regions in page pixels and the files edited in between; /vdiff"
-    },
-    {
-      "name": "journey-trace",
-      "source": "./mods/journey-trace",
-      "description": "Records what Claude does in the browser (pages opened, clicks, typing, keys, form fills) and the states expected along the way as a recipe to replay; /journey turns it into a bug report's steps in Markdown or a Playwright test draft"
-    },
-    {
-      "name": "token-lens",
-      "source": "./mods/token-lens",
-      "description": "Checks a page element's actual colours, spacing and type against the project's registered design tokens (CSS custom properties, SCSS variables, tokens JSON): /token-lens <selector>, or the text selected in the browser, lists each value as a token or an off-token value with the nearest token"
     },
     {
       "name": "hit-rate",
@@ -146,11 +111,6 @@
       "description": "A design contest in one command: /design-duel <topic> has claude, codex and agy each propose a design alone (read-only), then score each other's proposals under anonymous labels with their strongest objection; the band names the winner by the tallied scores, and the winning design goes into the prompt for Claude to build when asked"
     },
     {
-      "name": "ci-rehearsal",
-      "source": "./mods/ci-rehearsal",
-      "description": "CI before the push, in one press: the band above the prompt runs the push workflows with runthrough, shows the failing job and step with the count, and puts the failures and their log tails into the prompt for Claude to fix when asked; /ci lists every job"
-    },
-    {
       "name": "stack-dock",
       "source": "./mods/stack-dock",
       "description": "The repository's devrouter stack in one press: the band above the prompt says whether it is unset, stopped or up, starts it with devrouter up, shows each service's URL and health in the status line and a /stack pane, and puts doctor's findings and the failing logs into the prompt for Claude to fix when asked"
@@ -164,11 +124,6 @@
       "name": "rule-promote",
       "source": "./mods/rule-promote",
       "description": "Counts what self-audit, done-gate and assertion-guard flag across sessions and offers a rule flagged again and again as a standing rule; an approved rule goes into the system prompt from the next session; /rule-promote"
-    },
-    {
-      "name": "handoff",
-      "source": "./mods/handoff",
-      "description": "Picks up where the last session in this repository left off: its last ask, open TODO(agent) items, side effects whose undo nobody checked, checks left red and unverified edits, shown above the prompt and put into it in one press; /handoff"
     }
   ]
 }

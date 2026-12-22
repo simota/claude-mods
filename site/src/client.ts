@@ -862,7 +862,7 @@ function initCatalogAndBuilder(): void {
       const id = btn.dataset.presetId;
       const found = presets.find((p) => p.id === id);
       if (!found) return;
-      if (id === 'all29' && !mobileExpanded) {
+      if (id === 'all21' && !mobileExpanded) {
         setMobileExpanded(true);
       }
       selected.clear();

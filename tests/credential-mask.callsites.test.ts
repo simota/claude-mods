@@ -1,6 +1,5 @@
-// Masking where it is applied: journey-trace's own masker (operation sequences through every version
-// of journey.ts) and browser-cam's pane. Each recorded fix is a property that finds the defect in the
-// version before the fix and holds now.
+// Masking where it is applied: browser-cam's pane. Each recorded fix is a property that finds the defect in
+// the version before the fix and holds now.
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { readFileSync } from 'node:fs'
@@ -9,35 +8,10 @@ import { join } from 'node:path'
 import * as old from './fixtures/browser-cam-history/c0'
 import * as now from '../mods/browser-cam/hooks/cam'
 import { LEAK, tokenShape, urlUserinfo, queryParam } from './credential-mask/arbitraries'
-import { JOURNEY_BUGS, JOURNEY_FIXTURES, journeyManifest, journeyVersions, journeyViolation } from './credential-mask/journey'
 import { sha256 } from './credential-mask/versions'
 
 const SEED = 20261209
 const RUNS = 300
-const journeys = await journeyVersions()
-const headJourney = journeys[journeys.length - 1]!
-
-describe('journey-trace history fixtures', () => {
-  test('every fixture is byte-identical to what MANIFEST recorded from git', () => {
-    for (const entry of journeyManifest()) {
-      expect(sha256(readFileSync(join(JOURNEY_FIXTURES, `${entry.version}.ts`)))).toBe(entry.sha256)
-    }
-  })
-})
-
-for (const bug of JOURNEY_BUGS) {
-  const before = journeys[bug.fixedIn - 1]!
-  describe(`${bug.id} (${bug.commit}): ${bug.summary}`, () => {
-    test(`the property finds the defect in ${before.name}`, () => {
-      const result = fc.check(fc.property(bug.arb, s => journeyViolation(before, s) === undefined), { numRuns: RUNS, seed: SEED })
-      expect(result.failed).toBe(true)
-    })
-    test('the property holds now', () => {
-      const result = fc.check(fc.property(bug.arb, s => journeyViolation(headJourney, s) === undefined), { numRuns: RUNS, seed: SEED })
-      if (result.failed) throw new Error(`${bug.id}: ${journeyViolation(headJourney, result.counterexample![0])}\n${JSON.stringify(result.counterexample)}`)
-    })
-  })
-}
 
 // ---- browser-cam (ae5ef65): the pane listed typed text and URLs as they were -------------------
 

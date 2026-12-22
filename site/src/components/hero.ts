@@ -27,7 +27,7 @@ export function renderHero(): string {
             <span class="eyebrow-pulse" aria-hidden="true"></span>
             <span>Claude Code 専用プラグイン集</span>
           </span>
-          <span class="eyebrow-meta">全29種・1個から後付けOK · MIT</span>
+          <span class="eyebrow-meta">全21種・1個から後付けOK · MIT</span>
         </div>
 
         <h1 id="hero-heading" class="hero-title">
@@ -99,7 +99,7 @@ export function renderHero(): string {
 
         <div class="hero-cta-row">
           <a href="#install" class="btn btn-secondary btn-lg">
-            <span>おすすめセット・全29種から選ぶ</span>
+            <span>おすすめセット・全21種から選ぶ</span>
             ${ICONS.arrowRight}
           </a>
           <a href="#promo" class="btn btn-ghost btn-lg">

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 import { readChanges as reviewChanges, trackedChanges, type GitReader } from '../mods/review-mods/hooks/fingerprint'
-import { readChanges as ciChanges } from '../mods/ci-rehearsal/hooks/fingerprint'
+import { readChanges as debateChanges } from '../mods/defense-debate/hooks/fingerprint'
 
 /** Real Git and files, with only the plugin's process/filesystem boundary adapted to this runtime. */
 async function repository(run: (fixture: {
@@ -56,7 +56,7 @@ async function repository(run: (fixture: {
   }
 }
 
-for (const [name, capture] of [['review', reviewChanges], ['CI', ciChanges]] as const) {
+for (const [name, capture] of [['review', reviewChanges], ['debate', debateChanges]] as const) {
   describe(`${name}: repository observation through real Git`, () => {
     test('nested sessions see tracked and untracked changes across the whole repository', () => repository(async ({ root, write, git, reader }) => {
       git('config', 'diff.relative', 'true')
@@ -228,7 +228,7 @@ for (const [name, capture] of [['review', reviewChanges], ['CI', ciChanges]] as 
 
 test('the distributed Git reader copies remain byte-identical', () => {
   expect(readFileSync(new URL('../mods/review-mods/hooks/fingerprint.ts', import.meta.url), 'utf8'))
-    .toBe(readFileSync(new URL('../mods/ci-rehearsal/hooks/fingerprint.ts', import.meta.url), 'utf8'))
+    .toBe(readFileSync(new URL('../mods/defense-debate/hooks/fingerprint.ts', import.meta.url), 'utf8'))
 })
 
 test('malformed/truncated combined diff records fail instead of silently dropping paths', () => {

@@ -81,7 +81,7 @@ export function renderArchitecture(): string {
           </div>
           <h3>1個だけ入れて、いつでも外せる</h3>
           <p>
-            29個すべてが独立しており、まとめて入れる必要はありません。気になった1個だけを試し、設定変更もセッション内 <code>/plugin configure</code> で即反映されます。
+            21個すべてが独立しており、まとめて入れる必要はありません。気になった1個だけを試し、設定変更もセッション内 <code>/plugin configure</code> で即反映されます。
           </p>
         </article>
 

@@ -14,7 +14,7 @@ const pending = atom({ plugin: 'zukan', key: 'pending' } as const, {} as Record<
 // $.store has no versioned write: this module's read-modify-writes run one after another,
 // each reading the store afresh. Across sessions the write is read back, and when another
 // session wrote over it in between, this write's changes are laid on the other's book and
-// written once more, as todo-agent does. Left over: a write landing inside that second window.
+// written once more. Left over: a write landing inside that second window.
 let queue: Promise<unknown> = Promise.resolve()
 
 function mutate($: EngineInterface, change: (list: ZukanEntry[]) => ZukanEntry[]): Promise<ZukanEntry[]> {
