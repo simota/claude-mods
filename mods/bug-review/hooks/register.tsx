@@ -31,16 +31,16 @@ import {
 } from './reviewers'
 import type { Handed, Intent, Review } from './reviewers'
 
-const PANE = 'review-mods'
-const PANE_TITLE = 'レビュー'
+const PANE = 'bug-review'
+const PANE_TITLE = 'バグレビュー'
 
-const diff = atom({ plugin: 'review-mods', key: 'diff' } as const, null as Diff | null)
-const run = atom({ plugin: 'review-mods', key: 'run' } as const, null as Run | null)
-const result = atom({ plugin: 'review-mods', key: 'result' } as const, null as Result | null)
-const error = atom({ plugin: 'review-mods', key: 'error' } as const, null as string | null)
-const measurementError = atom({ plugin: 'review-mods', key: 'measurementError' } as const, null as string | null)
-const dismissed = atom({ plugin: 'review-mods', key: 'dismissed' } as const, [] as string[])
-const hiddenFor = atom({ plugin: 'review-mods', key: 'hiddenFor' } as const, null as string | null)
+const diff = atom({ plugin: 'bug-review', key: 'diff' } as const, null as Diff | null)
+const run = atom({ plugin: 'bug-review', key: 'run' } as const, null as Run | null)
+const result = atom({ plugin: 'bug-review', key: 'result' } as const, null as Result | null)
+const error = atom({ plugin: 'bug-review', key: 'error' } as const, null as string | null)
+const measurementError = atom({ plugin: 'bug-review', key: 'measurementError' } as const, null as string | null)
+const dismissed = atom({ plugin: 'bug-review', key: 'dismissed' } as const, [] as string[])
+const hiddenFor = atom({ plugin: 'bug-review', key: 'hiddenFor' } as const, null as string | null)
 
 const SEVERITY_COLOR = { high: 'red', medium: 'yellow', low: 'gray' } as const
 
@@ -240,16 +240,16 @@ async function setStatus($: Api) {
   const r = await read($, run)
   if (r !== null) {
     const finished = r.lanes.filter(lane => lane.state !== 'running').length
-    $.ui.status(`🔍 review ${clockText(r.elapsedS)} (${finished}/${r.lanes.length})`)
+    $.ui.status(`🔍 bug ${clockText(r.elapsedS)} (${finished}/${r.lanes.length})`)
     return
   }
   if ((await read($, measurementError)) !== null || (await read($, error)) !== null) {
-    $.ui.status('🔍 review 失敗')
+    $.ui.status('🔍 bug 失敗')
     return
   }
   const done = await read($, result)
   const isStale = done !== null && (await read($, diff))?.key !== done.key
-  $.ui.status(done === null ? undefined : `🔍 review ${visibleFindings(done.findings, await read($, dismissed)).length}件${partialNote(done)}${isStale ? ' · 古い' : ''}`)
+  $.ui.status(done === null ? undefined : `🔍 bug ${visibleFindings(done.findings, await read($, dismissed)).length}件${partialNote(done)}${isStale ? ' · 古い' : ''}`)
 }
 
 async function tickRun($: Api) {
@@ -441,7 +441,7 @@ async function review($: Api) {
       await update($, error, () => null)
       await update($, dismissed, () => [])
       const failed = failures.length === 0 ? '' : `（${names(failures.map(f => f.reviewer))} は失敗）`
-      $.ui.toast(findings.length === 0 ? `🔍 レビュー: 指摘なし${failed}` : `🔍 レビュー: ${findings.length}件の指摘${failed}`)
+      $.ui.toast(findings.length === 0 ? `🔍 バグレビュー: 指摘なし${failed}` : `🔍 バグレビュー: ${findings.length}件の指摘${failed}`)
     }
   }
   await update($, run, () => null)
@@ -483,8 +483,8 @@ export const register: Register = (on, options) => {
     const started = await next(e)
     // A reload killed any child this module had: what it was doing is over.
     await update($, run, () => null)
-    await $.command.register({ name: 'review-diff', description: `${names(reviewers)} に現在の差分をレビューさせる（読み取り専用）` })
-    await $.command.register({ name: 'review-mods', description: 'レビューの指摘をペインで開く' })
+    await $.command.register({ name: 'bug-diff', description: `${names(reviewers)} に現在の差分のバグをレビューさせる（読み取り専用）` })
+    await $.command.register({ name: 'bug-review', description: 'バグレビューの指摘をペインで開く' })
     await refresh($)
     await setStatus($)
     return started
@@ -499,17 +499,17 @@ export const register: Register = (on, options) => {
     return done
   })
 
-  on('command.run', { command: 'review-diff' }, async $ => {
+  on('command.run', { command: 'bug-diff' }, async $ => {
     if ((await read($, run)) !== null) {
-      return { text: 'レビューはもう走っています。' }
+      return { text: 'バグレビューはもう走っています。' }
     }
     startReview($)
-    return { text: `${names(reviewers)} のレビューを始めました。結果は入力欄の上の帯と /review-mods に出ます。` }
+    return { text: `${names(reviewers)} のバグレビューを始めました。結果は入力欄の上の帯と /bug-review に出ます。` }
   })
 
-  on('command.run', { command: 'review-mods' }, async $ => {
+  on('command.run', { command: 'bug-review' }, async $ => {
     await openPane($)
-    return { text: 'レビューのペインを開きました。' }
+    return { text: 'バグレビューのペインを開きました。' }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -550,7 +550,7 @@ export const register: Register = (on, options) => {
       return stack(
         <Box>
           <Text color="red" wrap="truncate-end">
-            🔍 レビュー失敗: {failed}{' '}
+            🔍 バグレビュー失敗: {failed}{' '}
           </Text>
           {now !== null && <Button key="retry" label="再試行" variant="primary" onPress={() => startReview($)} />}
           {unmeasured !== null ? (
@@ -579,7 +579,7 @@ export const register: Register = (on, options) => {
           <Box>
             {/* A partial result is not a clean one: a reviewer that failed found nothing only by not looking. */}
             <Text color={partial === '' ? 'green' : 'yellow'} wrap="truncate-end">
-              🔍 指摘なし（{names(done.reviews.map(r => r.reviewer))}）{partial}
+              🔍 バグの指摘なし（{names(done.reviews.map(r => r.reviewer))}）{partial}
               {said === '' ? '' : ` · ${said}`}{' '}
             </Text>
             {/* Reviewing the same diff again can bring back a failed reviewer, not the part a cut one missed. */}
@@ -607,10 +607,10 @@ export const register: Register = (on, options) => {
     return stack(
       <Box>
         <Text dimColor wrap="truncate-end">
-          🔍 未レビュー（{scopeLabel(now.scope)}） {now.files}ファイル +{now.insertions} −{now.deletions}
+          🔍 バグ未レビュー（{scopeLabel(now.scope)}） {now.files}ファイル +{now.insertions} −{now.deletions}
           {stale}{' '}
         </Text>
-        <Button key="review" label={`${names(reviewers)} でレビュー`} variant="primary" onPress={() => startReview($)} />
+        <Button key="review" label={`${names(reviewers)} でバグレビュー`} variant="primary" onPress={() => startReview($)} />
         {close}
       </Box>,
     )
@@ -643,7 +643,7 @@ export const register: Register = (on, options) => {
           {running !== null ? (
             <Button key="cancel" label="中止" onPress={cancel} />
           ) : (
-            now !== null && <Button key="review" label={`${names(reviewers)} でレビュー`} variant="primary" onPress={() => startReview($)} />
+            now !== null && <Button key="review" label={`${names(reviewers)} でバグレビュー`} variant="primary" onPress={() => startReview($)} />
           )}
         </Box>
         {done !== null &&

@@ -112,10 +112,10 @@ export function renderWorkflowAndFooter(): string {
         </details>
 
         <details class="faq-item">
-          <summary><span class="faq-q"><code>review-mods</code> など3大AIのプラグインは Codex や Antigravity が無くても動きますか？</span></summary>
+          <summary><span class="faq-q"><code>bug-review</code> など3大AIのプラグインは Codex や Antigravity が無くても動きますか？</span></summary>
           <div class="faq-answer">
             <p>
-              はい。<code>claude</code>・<code>codex</code>・<code>agy</code>（Antigravity CLI）のうち、手元のマシンに入っていてログイン済みのものを使って自動で動きます（<code>review-mods</code>・<code>perf-review</code>・<code>ux-review</code> は1つ以上、互いに採点する <code>design-duel</code> は2つ以上必要です。<code>defense-debate</code> は1つでも穴探しまで動き、反論には2つ以上要ります）。
+              はい。<code>claude</code>・<code>codex</code>・<code>agy</code>（Antigravity CLI）のうち、手元のマシンに入っていてログイン済みのものを使って自動で動きます（<code>bug-review</code>・<code>perf-review</code>・<code>ux-review</code> は1つ以上、互いに採点する <code>design-duel</code> は2つ以上必要です。<code>defense-debate</code> は1つでも穴探しまで動き、反論には2つ以上要ります）。
             </p>
           </div>
         </details>

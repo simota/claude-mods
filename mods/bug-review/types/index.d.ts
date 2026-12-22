@@ -38,7 +38,7 @@ export type Result = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'review-mods': {
+    'bug-review': {
       diff: Diff | null
       run: Run | null
       result: Result | null

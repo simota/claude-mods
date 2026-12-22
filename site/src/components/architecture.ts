@@ -11,7 +11,7 @@ export function renderArchitecture(): string {
           書いた本人に聞き直しても、同じバグを見逃す。<br class="br-desktop" />だからボタン1つで「3つのAI」に同時に聞く。
         </h2>
         <p class="section-desc">
-          別ウィンドウを開いて Codex 等へ手動で差分をコピペする手間をゼロに。Claude Code の画面のまま、3つのAIにコード・性能・UX のレビューや設計コンペを同時依頼できます。
+          別ウィンドウを開いて Codex 等へ手動で差分をコピペする手間をゼロに。Claude Code の画面のまま、3つのAIにバグ・性能・UX のレビューや設計コンペを同時依頼できます。
         </p>
       </div>
 
@@ -34,14 +34,14 @@ export function renderArchitecture(): string {
         </div>
 
         <div class="consensus-body">
-          <div class="consensus-tag">review-mods・perf-review・ux-review・defense-debate・design-duel</div>
+          <div class="consensus-tag">bug-review・perf-review・ux-review・defense-debate・design-duel</div>
           <h3>ファイル書き換え不可の安全圏で、3つのAIを競わせる。</h3>
           <p>
             3つのCLIすべてが「コードを読むだけ（編集不可）」の安全なモードで並列稼働。どれか1〜2個のCLIしか入っていない環境でも、使えるものだけで自動で動きます。
           </p>
           <dl class="consensus-specs">
             <div>
-              <dt>① 3大AI 同時コードレビュー (<code>/review-diff</code> または帯のボタン)</dt>
+              <dt>① 3大AI 同時バグレビュー (<code>/bug-diff</code> または帯のボタン)</dt>
               <dd>今のブランチの差分を3者同時にチェック。同じ箇所の指摘は1件にまとめ、「誰が見つけたか」を明示。ボタン1つで修正依頼を入力欄にセットできます。</dd>
             </div>
             <div>

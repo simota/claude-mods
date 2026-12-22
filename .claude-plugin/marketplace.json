@@ -1,6 +1,6 @@
 {
   "name": "simota-mods",
-  "description": "Personal Claude Code mods: agent pane, quality gate, sandbox denial report, compact tool rows, image preview, self-audit, browser cam, prompt coach, loopback, error book, pull request lamp, assertion guard, negative-space tests, port lantern, artifact shelf, side-effect ledger, hit rate, earned-green click, three-way review (claude, codex, agy), three-way performance review, three-way UX review, three-way design contest, devrouter stack dock, docview document preview, standing rules from recurring findings",
+  "description": "Personal Claude Code mods: agent pane, quality gate, sandbox denial report, compact tool rows, image preview, self-audit, browser cam, prompt coach, loopback, error book, pull request lamp, assertion guard, negative-space tests, port lantern, artifact shelf, side-effect ledger, hit rate, earned-green click, three-way bug review (claude, codex, agy), three-way performance review, three-way UX review, three-way design contest, devrouter stack dock, docview document preview, standing rules from recurring findings",
   "owner": {
     "name": "simota"
   },
@@ -96,9 +96,9 @@
       "description": "When a check you broke turns green after a real fix, the band above the prompt sweeps green once with a short click, and the result row keeps the score; silent the rest of the time but for one dim line on a check's first red"
     },
     {
-      "name": "review-mods",
-      "source": "./mods/review-mods",
-      "description": "Three second opinions in one press: the band above the prompt reviews the current diff with claude, codex and agy in parallel (read-only), merges what they found into one list with who found each, shows the top finding and the count, and puts the findings into the prompt for Claude to fix when asked; a /review-mods pane lists them"
+      "name": "bug-review",
+      "source": "./mods/bug-review",
+      "description": "A bug review of the current diff in one press: the band above the prompt reviews it with claude, codex and agy in parallel (read-only), merges what they found into one list with who found each, shows the top finding and the count, and puts the findings into the prompt for Claude to fix when asked; a /bug-review pane lists them"
     },
     {
       "name": "defense-debate",

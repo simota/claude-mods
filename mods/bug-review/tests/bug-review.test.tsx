@@ -322,7 +322,7 @@ const START = { cwd: '/w/app', surface: 'terminal', isInteractive: true } as con
 
 const band = (surface: (typeof SURFACES)[number]) =>
   ({
-    plugin: 'review-mods',
+    plugin: 'bug-review',
     surface,
     component: 'AbovePrompt',
     props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
@@ -338,10 +338,10 @@ const setChildren = (w: World, child: Child | Omit<Child, 'stderr' | 'code'>) =>
 }
 
 const pane = {
-  plugin: 'review-mods',
+  plugin: 'bug-review',
   surface: 'terminal',
   component: 'Pane',
-  requestId: 'review-mods',
+  requestId: 'bug-review',
   viewport: { columns: 80, rows: 24 },
   props: { title: 'レビュー', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
 } as const
@@ -375,7 +375,7 @@ describe('reviewers', () => {
     const { text } = diffInput({ root: '/w/app', changed: ['m.py'], patch: '+def avg(xs):\n', untracked: [] }, MAX_INPUT.agy)
     const argv = reviewArgv('agy', { kind: 'base', base: 'origin/main', mergeBase: 'mb1' }, '/p/hooks/schema.json', { root: '/w/app', text })
     expect(argv[0]).toBe('agy')
-    expect(argv).toEqual(expect.arrayContaining(['--agent', 'review_mods', '--add-dir', '/w/app', '--sandbox', '--json-schema', '/p/hooks/schema.json']))
+    expect(argv).toEqual(expect.arrayContaining(['--agent', 'bug_review', '--add-dir', '/w/app', '--sandbox', '--json-schema', '/p/hooks/schema.json']))
     // Plan mode stops at the plan with no answer; an allow list for commands is moot when no command runs.
     expect(argv).not.toContain('--mode')
     expect(argv).not.toContain('--settings')
@@ -521,7 +521,7 @@ describe('three reviewers', () => {
     await ui.press({ key: 'review' })
     await w.clock.settle()
     expect((await ui.find({ type: 'Text', text: /ZeroDivisionError/ }))?.text).toContain('（claude・codex・agy）')
-    expect(w.status.at(-1)).toBe('🔍 review 2件')
+    expect(w.status.at(-1)).toBe('🔍 bug 2件')
     await ui.unmount()
   })
 
@@ -535,7 +535,7 @@ describe('three reviewers', () => {
     const said = (await ui.find({ type: 'Text', text: /ZeroDivisionError/ }))?.text
     expect(said).toContain('（claude・codex）')
     expect(said).toContain('agy 失敗')
-    expect(w.status.at(-1)).toBe('🔍 review 2件 · agy 失敗')
+    expect(w.status.at(-1)).toBe('🔍 bug 2件 · agy 失敗')
     await ui.unmount()
     const detail = await $.ui.mount(pane)
     expect(await detail.find({ type: 'Text', text: /agy 失敗: agy のログインが必要/ })).toBeDefined()
@@ -566,7 +566,7 @@ describe('three reviewers', () => {
     await ui.press({ key: 'review' })
     await w.clock.settle()
     expect((await ui.find({ type: 'Text', text: /ZeroDivisionError/ }))?.text).toContain('（claude・codex）')
-    expect(w.status.at(-1)).toBe('🔍 review 2件 · agy 失敗')
+    expect(w.status.at(-1)).toBe('🔍 bug 2件 · agy 失敗')
     await ui.unmount()
   })
 
@@ -579,7 +579,7 @@ describe('three reviewers', () => {
     await w.clock.advance(61_000)
     await w.clock.settle()
     expect((await ui.find({ type: 'Text', text: /ZeroDivisionError/ }))?.text).toContain('（codex・agy）')
-    expect(w.status.at(-1)).toBe('🔍 review 2件 · claude 失敗')
+    expect(w.status.at(-1)).toBe('🔍 bug 2件 · claude 失敗')
     await ui.unmount()
   })
 
@@ -614,7 +614,7 @@ describe('three reviewers', () => {
     expect(said?.text).not.toContain('claude は')
     expect(said?.props.color).toBe('yellow')
     expect(await ui.find({ key: 'again' })).toBeUndefined()
-    expect(w.status.at(-1)).toBe('🔍 review 0件 · codex・agy は差分の一部のみ')
+    expect(w.status.at(-1)).toBe('🔍 bug 0件 · codex・agy は差分の一部のみ')
     await ui.unmount()
   })
 
@@ -885,7 +885,7 @@ describe('band', () => {
     const ui = await $.ui.mount(band('terminal'))
     expect(await ui.find({ type: 'Text', text: /未レビュー/ })).toBeUndefined()
     await ui.unmount()
-    expect(w.status.at(-1)).toBe('🔍 review 失敗')
+    expect(w.status.at(-1)).toBe('🔍 bug 失敗')
   })
 
   test('a working tree level with its base has nothing to review', async ($, on) => {
@@ -932,7 +932,7 @@ describe('band', () => {
     w.headMode = 'no-repository'
     await endTurn($)
     expect(await ui.find({ type: 'Text', text: /確認できません/ })).toBeDefined()
-    expect(w.status.at(-1)).toBe('🔍 review 失敗')
+    expect(w.status.at(-1)).toBe('🔍 bug 失敗')
     expect(await ui.find({ key: 'fix' })).toBeUndefined()
     await ui.unmount()
   })
@@ -989,7 +989,7 @@ describe('band', () => {
       await w.clock.settle()
       expect(await ui.find({ type: 'Text', text: /指摘なし/ })).toBeDefined()
       setChildren(w, { stderr: 'incomplete latest review', code: 1 })
-      await $.command.run({ command: 'review-diff', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })
+      await $.command.run({ command: 'bug-diff', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })
       await w.clock.settle()
       expect(await ui.find({ type: 'Text', text: /失敗/ })).toBeDefined()
       if (action === 'dismiss') {
@@ -1002,16 +1002,16 @@ describe('band', () => {
         await w.clock.settle()
       }
       expect(await ui.find({ type: 'Text', text: /指摘なし/ })).toBeUndefined()
-      expect(w.status.at(-1)).toBe('🔍 review 失敗')
+      expect(w.status.at(-1)).toBe('🔍 bug 失敗')
       await ui.unmount()
       const desktop = await $.ui.mount(band('desktop'))
       expect(await desktop.find({ type: 'Text', text: /指摘なし/ })).toBeUndefined()
       await desktop.unmount()
       const pane = await $.ui.mount({
-        plugin: 'review-mods',
+        plugin: 'bug-review',
         surface: 'terminal',
         component: 'Pane',
-        requestId: 'review-mods',
+        requestId: 'bug-review',
         viewport: { columns: 80, rows: 24 },
         props: { title: 'レビュー', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
       })
@@ -1020,7 +1020,7 @@ describe('band', () => {
       await pane.press({ key: 'review' })
       await w.clock.settle()
       expect(await pane.find({ type: 'Text', text: /失敗:/ })).toBeUndefined()
-      expect(w.status.at(-1)).toBe('🔍 review 0件')
+      expect(w.status.at(-1)).toBe('🔍 bug 0件')
       await pane.unmount()
       const recovered = await $.ui.mount(band('terminal'))
       expect((await recovered.find({ type: 'Text', text: /指摘なし/ }))?.text).toContain('fresh review passed')
@@ -1060,10 +1060,10 @@ describe('band', () => {
     const w = world(on)
     await $.session.start(START)
     const pane = await $.ui.mount({
-      plugin: 'review-mods',
+      plugin: 'bug-review',
       surface: 'terminal',
       component: 'Pane',
-      requestId: 'review-mods',
+      requestId: 'bug-review',
       viewport: { columns: 80, rows: 24 },
       props: { title: 'レビュー', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
     })
@@ -1165,7 +1165,7 @@ describe('band', () => {
       await endTurn($)
       expect(await ui.find({ type: 'Text', text: /確認できません/ })).toBeDefined()
       expect(await ui.find({ key: 'fix' })).toBeUndefined()
-      expect(w.status.at(-1)).toBe('🔍 review 失敗')
+      expect(w.status.at(-1)).toBe('🔍 bug 失敗')
       w.gitFailure = undefined
       if (command === 'git hash-object --stdin-paths') await ui.press({ key: 'remeasure' })
       else await endTurn($)
@@ -1207,7 +1207,7 @@ describe('band', () => {
     const ui = await $.ui.mount(band('terminal'))
     expect(await ui.find({ type: 'Text', text: /確認できません/ })).toBeDefined()
     expect(await ui.find({ key: 'review' })).toBeUndefined()
-    await $.command.run({ command: 'review-diff', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })
+    await $.command.run({ command: 'bug-diff', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })
     await w.clock.settle()
     expect(w.spawned).toHaveLength(0)
     await ui.unmount()
@@ -1253,10 +1253,10 @@ describe('pane', () => {
     await w.clock.settle()
     await bandUi.unmount()
     const ui = await $.ui.mount({
-      plugin: 'review-mods',
+      plugin: 'bug-review',
       surface: 'terminal',
       component: 'Pane',
-      requestId: 'review-mods',
+      requestId: 'bug-review',
       viewport: { columns: 80, rows: 24 },
       props: { title: 'レビュー', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
     })
@@ -1304,7 +1304,7 @@ describe('independent review: child evidence and repository scope', () => {
       await w.clock.settle()
       expect(await ui.find({ type: 'Text', text: /レビュー失敗:/ })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: /指摘なし/ })).toBeUndefined()
-      expect(w.status.at(-1)).toBe('🔍 review 失敗')
+      expect(w.status.at(-1)).toBe('🔍 bug 失敗')
       await ui.unmount()
     })
 
@@ -1317,7 +1317,7 @@ describe('independent review: child evidence and repository scope', () => {
       await w.clock.settle()
       expect(await ui.find({ type: 'Text', text: /レビュー失敗:/ })).toBeUndefined()
       expect(await ui.find({ type: 'Text', text: /指摘なし/ })).toBeDefined()
-      expect(w.status.at(-1)).toBe('🔍 review 0件')
+      expect(w.status.at(-1)).toBe('🔍 bug 0件')
       await ui.unmount()
     })
   }
@@ -1473,7 +1473,7 @@ describe('independent review: child evidence and repository scope', () => {
       expect(finding).toContain(`${reviewer} 失敗`)
       expect(finding).toContain(`（${REVIEWERS.filter(who => who !== reviewer).join('・')}）`)
       expect(await ui.find({ type: 'Text', text: /レビュー失敗:/ })).toBeUndefined()
-      expect(w.status.at(-1)).toBe(`🔍 review 2件 · ${reviewer} 失敗`)
+      expect(w.status.at(-1)).toBe(`🔍 bug 2件 · ${reviewer} 失敗`)
       await ui.unmount()
     })
   }

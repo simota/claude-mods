@@ -11,7 +11,7 @@ export function renderPromo(): string {
         </h2>
         <p class="section-desc">
           手抜き完了の自動ブロックから、1行ログ整理、3大AI同時レビュー、バグ解決音 <code>kachi</code> まで、<span class="nowrap-phrase">導入後の体験を38秒に凝縮しました。</span>
-          映像は2026年10月30日時点（29種）のもので、探索マップ <code>fog-map</code> など、いまは提供していないプラグインも映っています。
+          映像は2026年10月30日時点（29種）のもので、探索マップ <code>fog-map</code> など、いまは提供していないプラグインも映っています。映像の <code>review-mods</code> は <code>bug-review</code> に改名しました。
         </p>
       </div>
 

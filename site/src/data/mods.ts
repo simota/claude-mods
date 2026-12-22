@@ -46,7 +46,7 @@ export const CATEGORIES: readonly ModCategoryMeta[] = [
     labelJa: '3大AI同時レビュー',
     labelEn: '3-AI REVIEW',
     accentVar: 'var(--color-signal-consensus)',
-    summary: 'ボタン1つで Claude・Codex・Antigravity の3つにコード・性能・UX の同時レビュー、防衛議論、設計コンペをさせます。',
+    summary: 'ボタン1つで Claude・Codex・Antigravity の3つにバグ・性能・UX の同時レビュー、防衛議論、設計コンペをさせます。',
   },
   {
     id: 'loop',
@@ -167,12 +167,12 @@ export const MODS: readonly ModEntry[] = [
     configSample: { json: '{"autoOpen":"first"}', note: 'まだ開いていない最新の文書をターン終了時に自動で開く' },
   },
   {
-    name: 'review-mods',
+    name: 'bug-review',
     category: 'consensus',
-    tagline: 'ボタン1つで Claude・Codex・Antigravity の3大AIに同時コードレビューを依頼',
+    tagline: 'ボタン1つで Claude・Codex・Antigravity の3大AIに同時バグレビューを依頼',
     detail: '3つのCLIが書き換え不可で差分を同時チェック。同じ箇所の指摘は1件にまとめ、複数AIが一致した危険バグを最上位に出します。',
-    surface: '入力欄上のバー + `/review-mods`',
-    command: '/review-diff',
+    surface: '入力欄上のバー + `/bug-review`',
+    command: '/bug-diff',
     defaultState: '常時自動',
     configSample: { json: '{"reviewers":"claude,codex","timeoutMin":10}', note: '使用するCLIと制限分数を指定' },
     featured: true,
@@ -352,8 +352,8 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
   {
     id: 'consensus-pack',
     label: '3大AIレビュー & PR 6選',
-    subtitle: 'Claude・Codex・Antigravity がコード・性能・UX・設計を監査',
-    mods: ['review-mods', 'perf-review', 'ux-review', 'defense-debate', 'design-duel', 'pr-lamp'],
+    subtitle: 'Claude・Codex・Antigravity がバグ・性能・UX・設計を監査',
+    mods: ['bug-review', 'perf-review', 'ux-review', 'defense-debate', 'design-duel', 'pr-lamp'],
   },
   {
     id: 'all',

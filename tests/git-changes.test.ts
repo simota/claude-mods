@@ -4,7 +4,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import { readChanges as reviewChanges, trackedChanges, type GitReader } from '../mods/review-mods/hooks/fingerprint'
+import { readChanges as reviewChanges, trackedChanges, type GitReader } from '../mods/bug-review/hooks/fingerprint'
 import { readChanges as debateChanges } from '../mods/defense-debate/hooks/fingerprint'
 
 /** Real Git and files, with only the plugin's process/filesystem boundary adapted to this runtime. */
@@ -227,7 +227,7 @@ for (const [name, capture] of [['review', reviewChanges], ['debate', debateChang
 }
 
 test('the distributed Git reader copies remain byte-identical', () => {
-  expect(readFileSync(new URL('../mods/review-mods/hooks/fingerprint.ts', import.meta.url), 'utf8'))
+  expect(readFileSync(new URL('../mods/bug-review/hooks/fingerprint.ts', import.meta.url), 'utf8'))
     .toBe(readFileSync(new URL('../mods/defense-debate/hooks/fingerprint.ts', import.meta.url), 'utf8'))
 })
 

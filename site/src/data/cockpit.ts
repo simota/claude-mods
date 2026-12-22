@@ -35,7 +35,7 @@ export interface CockpitScenario {
   defaultPrompt: string;
 }
 
-// 100% source-faithful strings derived from mods/{done-gate,tool-row,assertion-guard,review-mods,kachi}/hooks/
+// 100% source-faithful strings derived from mods/{done-gate,tool-row,assertion-guard,bug-review,kachi}/hooks/
 export const COCKPIT_SCENARIOS: readonly CockpitScenario[] = [
   {
     id: 'guard',
@@ -138,7 +138,7 @@ export const COCKPIT_SCENARIOS: readonly CockpitScenario[] = [
     id: 'consensus',
     tabIndex: '③',
     tabLabel: '3大AI同時レビュー',
-    modBadge: 'review-mods + design-duel',
+    modBadge: 'bug-review + design-duel',
     accentColor: '#FE9036',
     problem: '書いた本人に「バグない？」と聞いても、自分の思い込みによるゼロ除算バグを見逃す',
     outcome: 'ボタン1つで Claude・Codex・Antigravity が同時チェック。全員一致の危険箇所が最上位に出ます',
@@ -154,7 +154,7 @@ export const COCKPIT_SCENARIOS: readonly CockpitScenario[] = [
         ],
       },
     ],
-    paneTitle: '3大AI 同時レビュー結果 (/review-mods ペイン)',
+    paneTitle: '3大AI 同時レビュー結果 (/bug-review ペイン)',
     paneLines: [
       { text: 'origin/main との差分 · 2件  （claude ✓ · codex ✓ · agy ✓）', bold: true },
       { text: 'high src/billing/prorate.ts:42 日割り境界0秒でゼロ除算（3者全員が指摘）', color: '#FF7A68', bold: true },
@@ -167,14 +167,14 @@ export const COCKPIT_SCENARIOS: readonly CockpitScenario[] = [
       primaryBtn: {
         label: 'Claude に直させる',
         promptFill:
-          '[review-mods 指摘データ] src/billing/prorate.ts:42 (claude・codex・agy): 日割り期間の秒数が 0 のときゼロ除算が発生します。境界条件を確認して修正し、回帰テストを追加してください。',
+          '[bug-review 指摘データ] src/billing/prorate.ts:42 (claude・codex・agy): 日割り期間の秒数が 0 のときゼロ除算が発生します。境界条件を確認して修正し、回帰テストを追加してください。',
       },
       secondaryBtn: {
         label: '詳細',
         action: 'focus-pane',
       },
     },
-    statusLine: '🔍 review 2件',
+    statusLine: '🔍 bug 2件',
     defaultPrompt: '',
   },
   {

@@ -16,7 +16,7 @@ const proposalOf = (duelist: Duelist): Proposal => ({
 
 const lines = (all: unknown[]) => all.map(one => JSON.stringify(one)).join('\n') + '\n'
 
-// What each CLI prints around its schema-held answer, as review-mods' tests have them.
+// What each CLI prints around its schema-held answer, as bug-review' tests have them.
 const printed: Record<Duelist, (answer: string) => string> = {
   codex: answer =>
     lines([

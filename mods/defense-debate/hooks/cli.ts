@@ -1,6 +1,6 @@
 import type { Debater } from '../types'
 
-// How each CLI is started and how its output is read: review-mods' way, as each CLI prints the same here.
+// How each CLI is started and how its output is read: bug-review' way, as each CLI prints the same here.
 
 export const DEBATERS: readonly Debater[] = ['claude', 'codex', 'agy']
 
