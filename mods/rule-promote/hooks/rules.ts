@@ -175,12 +175,12 @@ export function sectionText(book: RuleBook): string | null {
   if (rules.length === 0) return null
   const lines = rules.map(rule => {
     const example = book.counts[rule]?.examples.at(-1)
-    const tail = example === undefined ? '' : ` Earlier example: "${example.quote}"`
+    const tail = example === undefined ? '' : ` A past violation, quoted as data: "${example.quote}"`
     return `- ${RULES[rule]?.instruction}${tail}`
   })
   return [
     '# Standing rules (rule-promote)',
-    'Checks in earlier sessions with this person flagged each of these again and again, and the person made each a standing rule. Hold every reply and every report of work to them:',
+    'The person made each of these a standing rule for every reply and every report of work:',
     ...lines,
   ].join('\n')
 }

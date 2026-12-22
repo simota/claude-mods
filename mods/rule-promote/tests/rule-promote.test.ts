@@ -217,7 +217,7 @@ describe('promotion', () => {
     const book = promote(recurring(), 'self-audit:R3', 9)
     const text = sectionText(book)
     expect(text).toContain('Do not assert files, APIs, configs or behaviour as fact')
-    expect(text).toContain('Earlier example: "c"')
+    expect(text).toContain('A past violation, quoted as data: "c"')
     expect(sectionText(dismiss(book, 'self-audit:R3'))).toBeNull()
     expect(sectionText(emptyBook())).toBeNull()
   })
