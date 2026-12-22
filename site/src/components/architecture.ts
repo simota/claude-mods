@@ -1,3 +1,4 @@
+import { MODS } from '../data/mods';
 import { ICONS } from './icons';
 
 export function renderArchitecture(): string {
@@ -10,7 +11,7 @@ export function renderArchitecture(): string {
           書いた本人に聞き直しても、同じバグを見逃す。<br class="br-desktop" />だからボタン1つで「3つのAI」に同時に聞く。
         </h2>
         <p class="section-desc">
-          別ウィンドウを開いて Codex 等へ手動で差分をコピペする手間をゼロに。Claude Code の画面のまま、3つのAIにコードレビューや設計コンペを同時依頼できます。
+          別ウィンドウを開いて Codex 等へ手動で差分をコピペする手間をゼロに。Claude Code の画面のまま、3つのAIにコード・性能・UX のレビューや設計コンペを同時依頼できます。
         </p>
       </div>
 
@@ -33,7 +34,7 @@ export function renderArchitecture(): string {
         </div>
 
         <div class="consensus-body">
-          <div class="consensus-tag">review-mods &amp; design-duel</div>
+          <div class="consensus-tag">review-mods・perf-review・ux-review・defense-debate・design-duel</div>
           <h3>ファイル書き換え不可の安全圏で、3つのAIを競わせる。</h3>
           <p>
             3つのCLIすべてが「コードを読むだけ（編集不可）」の安全なモードで並列稼働。どれか1〜2個のCLIしか入っていない環境でも、使えるものだけで自動で動きます。
@@ -47,6 +48,10 @@ export function renderArchitecture(): string {
               <dt>② 名前を伏せた匿名設計コンペ (<code>/design-duel &lt;お題&gt;</code>)</dt>
               <dd>実装前に3者が別々に設計案を作成し、名前を隠した「案A・B・C」として互いに20点満点で採点＆最大の弱点を指摘。一番筋の良い設計を選んで実装に進めます。</dd>
             </div>
+            <div>
+              <dt>③ 観点を絞った徹底レビュー (<code>/perf-diff</code>・<code>/ux-diff</code>・<code>/debate-diff</code>)</dt>
+              <dd>性能とUXは、それぞれ8つの観点すべてに3者が答え、未確認の観点も表示。防衛議論は、見つけた穴に互いに反論し、残った穴だけを確定します。</dd>
+            </div>
           </dl>
         </div>
       </div>
@@ -59,7 +64,7 @@ export function renderArchitecture(): string {
           </div>
           <h3>勝手にプロンプトを送信しない</h3>
           <p>
-            どのボタンを押しても、プロンプト入力欄に下書きが入るだけです。勝手にトークンを消費したり暴走したりせず、最後に Enter を押すのは常にあなたです。
+            どのボタンを押しても、プロンプト入力欄に下書きが入るだけです。依頼が勝手に送られることはなく、最後に Enter を押すのは常にあなたです。
           </p>
         </article>
 
@@ -81,7 +86,7 @@ export function renderArchitecture(): string {
           </div>
           <h3>1個だけ入れて、いつでも外せる</h3>
           <p>
-            21個すべてが独立しており、まとめて入れる必要はありません。気になった1個だけを試し、設定変更もセッション内 <code>/plugin configure</code> で即反映されます。
+            ${MODS.length}個をまとめて入れる必要はありません。ほかのプラグインの検出結果を使う <code>loopback</code>・<code>hit-rate</code>・<code>rule-promote</code> 以外は、1個だけで動きます。気になった1個だけを試し、設定変更もセッション内 <code>/plugin configure</code> で即反映されます。
           </p>
         </article>
 
@@ -92,7 +97,7 @@ export function renderArchitecture(): string {
           </div>
           <h3>設定や作業コードを勝手に汚さない</h3>
           <p>
-            Git設定や sandbox 設定を裏で書き換えることはありません。ベンチ比較やミューテーションテストも一時コピー上で動くため作業中のコードは安全です。
+            Git設定や sandbox 設定を裏で書き換えることはありません。レビューを頼む3つのAIにもファイルの書き換えを許さないため、作業中のコードは安全です。
           </p>
         </article>
       </div>

@@ -9,7 +9,7 @@ Personal Claude Code mods (function-hook plugins), published as one marketplace.
     <img src="site/public/assets/images/promo-preview.webp" width="880" alt="claude-mods 38-second product walkthrough (click to watch 1080p 60fps with sound)" />
   </a>
   <br />
-  <sub><a href="https://simota.github.io/claude-mods/#promo">▶ Watch 1080p 60fps video with sound (38s)</a> · <a href="https://simota.github.io/claude-mods/#install">Interactive Install Builder</a></sub>
+  <sub><a href="https://simota.github.io/claude-mods/#promo">▶ Watch 1080p 60fps video with sound (38s)</a> · <a href="https://simota.github.io/claude-mods/#install">Interactive Install Builder</a><br />Recorded on 2026-10-30 with 29 mods; some it shows, such as <code>fog-map</code>, are no longer here.</sub>
 </p>
 
 | Mod | What it does |
@@ -447,7 +447,7 @@ On by default; nothing reaches the system prompt until you approve a rule. It co
 
 A rule flagged at least `minCount` times in at least `minSessions` sessions is offered on the band above the prompt: 「未確認の断定 (self-audit R3)」が 3 セッションで 9 回指摘されています。常設ルールにしますか. 常設にする makes it a standing rule, 却下 turns it down for good, あとで puts it off for the session. A rule hit-rate muted (mostly wrong) is never offered.
 
-The standing rules go into the system prompt as one section, `rule-promote:rules`, last and after the cache boundary, each as an instruction with its latest example. The section is fixed when a session starts, so a rule approved now takes effect in the next session: the prompt a conversation was already sent is not changed.
+The standing rules go into the system prompt as one section, `rule-promote:rules`, last and after the cache boundary, each as an instruction with its latest example, quoted as data and named a past violation. The section is fixed when a session starts, so a rule approved now takes effect in the next session: the prompt a conversation was already sent is not changed.
 
 - `/rule-promote` lists the standing rules, the candidates, the rules turned down and every count.
 - `/rule-promote promote <rule>` / `/rule-promote dismiss <rule>` decides a rule by name (`self-audit:R3`, `done-gate:unverified`, `assertion-guard:removed`); dismissing a standing rule takes it out.

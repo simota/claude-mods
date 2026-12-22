@@ -1,3 +1,4 @@
+import { MODS } from '../data/mods';
 import { COCKPIT_SCENARIOS } from '../data/cockpit';
 import { escapeHtml, ICONS, renderCmdTokens, toolIconSvg } from './icons';
 
@@ -27,7 +28,7 @@ export function renderHero(): string {
             <span class="eyebrow-pulse" aria-hidden="true"></span>
             <span>Claude Code 専用プラグイン集</span>
           </span>
-          <span class="eyebrow-meta">全21種・1個から後付けOK · MIT</span>
+          <span class="eyebrow-meta">全${MODS.length}種・1個から後付けOK · MIT</span>
         </div>
 
         <h1 id="hero-heading" class="hero-title">
@@ -99,7 +100,7 @@ export function renderHero(): string {
 
         <div class="hero-cta-row">
           <a href="#install" class="btn btn-secondary btn-lg">
-            <span>おすすめセット・全21種から選ぶ</span>
+            <span>おすすめセット・全${MODS.length}種から選ぶ</span>
             ${ICONS.arrowRight}
           </a>
           <a href="#promo" class="btn btn-ghost btn-lg">

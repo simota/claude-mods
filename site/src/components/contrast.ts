@@ -60,6 +60,8 @@ export function renderContrast(): string {
             <div class="fix-badges">
               <span class="fix-badge">入れた瞬間こう変わる</span>
               <code class="fix-mod-tag">review-mods</code>
+              <code class="fix-mod-tag">perf-review</code>
+              <code class="fix-mod-tag">ux-review</code>
               <code class="fix-mod-tag">design-duel</code>
             </div>
             <h3>ボタン1つで Claude・Codex・Antigravity の3大AIに同時レビュー</h3>

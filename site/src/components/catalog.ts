@@ -32,7 +32,7 @@ export function renderCatalog(): string {
     <div class="container">
       <div class="section-header section-header--split reveal">
         <div>
-          <span class="section-kicker section-kicker--sight">1個から自由に組み合わせ（全21プラグイン）</span>
+          <span class="section-kicker section-kicker--sight">1個から自由に組み合わせ（全${MODS.length}プラグイン）</span>
           <h2 id="catalog-heading" class="section-title">
             迷ったら「基本の3選」から。<br class="br-desktop" />欲しい機能だけ選んで1行コピー。
           </h2>

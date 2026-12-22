@@ -9,7 +9,7 @@
     <img src="site/public/assets/images/promo-preview.webp" width="880" alt="claude-mods 38秒プロモーション動画（クリックで音声付き1080p 60fps版を再生）" />
   </a>
   <br />
-  <sub><a href="https://simota.github.io/claude-mods/#promo">▶ 音声付きフル動画（1080p / 60fps・38秒）を再生</a> · <a href="https://simota.github.io/claude-mods/#install">公式LP・導入コマンド作成</a></sub>
+  <sub><a href="https://simota.github.io/claude-mods/#promo">▶ 音声付きフル動画（1080p / 60fps・38秒）を再生</a> · <a href="https://simota.github.io/claude-mods/#install">公式LP・導入コマンド作成</a><br />2026-10-30 時点（mod 29 個）の映像です。<code>fog-map</code> など、今はない mod も映っています。</sub>
 </p>
 
 | Mod | できること |
@@ -447,7 +447,7 @@ docview は `npm exec --yes github:simota/docview -- <root> --no-open --no-remot
 
 `minCount` 回以上、`minSessions` セッション以上で指摘されたルールは、入力欄の上の帯で提案されます: 「未確認の断定 (self-audit R3)」が 3 セッションで 9 回指摘されています。常設ルールにしますか。常設にする で常設ルールに、却下 で以後提案しない、あとで でこのセッションの間は出しません。hit-rate がミュートしたルール（大半が誤り）は提案しません。
 
-常設ルールは system prompt の 1 セクション `rule-promote:rules` として、最後尾・キャッシュ境界の後に入ります。各ルールは指示文と最新の例 1 件です。セクションはセッション開始時に固定されるため、いま承認したルールは次のセッションから効きます（会話に送信済みのプロンプトは変えません）。
+常設ルールは system prompt の 1 セクション `rule-promote:rules` として、最後尾・キャッシュ境界の後に入ります。各ルールは指示文と最新の例 1 件で、例は過去の違反としてデータ扱いで引用します。セクションはセッション開始時に固定されるため、いま承認したルールは次のセッションから効きます（会話に送信済みのプロンプトは変えません）。
 
 - `/rule-promote` で常設ルール、候補、却下したルール、全ルールの回数を表示します。
 - `/rule-promote promote <rule>` / `/rule-promote dismiss <rule>` でルール名（`self-audit:R3`、`done-gate:unverified`、`assertion-guard:removed`）を指定して決めます。常設ルールを dismiss すると外れます。

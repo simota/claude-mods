@@ -1,6 +1,6 @@
 {
   "name": "simota-mods",
-  "description": "Personal Claude Code mods: agent pane, quality gate, sandbox denial report, compact tool rows, image preview, quick actions, self-audit, browser cam, prompt coach, loopback, error book, pull request lamp, assertion guard, negative-space tests, port lantern, artifact shelf, side-effect ledger, hit rate, earned-green click, three-way review (claude, codex, agy), three-way performance review, three-way UX review, three-way design contest, devrouter stack dock, docview document preview, standing rules from recurring findings",
+  "description": "Personal Claude Code mods: agent pane, quality gate, sandbox denial report, compact tool rows, image preview, self-audit, browser cam, prompt coach, loopback, error book, pull request lamp, assertion guard, negative-space tests, port lantern, artifact shelf, side-effect ledger, hit rate, earned-green click, three-way review (claude, codex, agy), three-way performance review, three-way UX review, three-way design contest, devrouter stack dock, docview document preview, standing rules from recurring findings",
   "owner": {
     "name": "simota"
   },

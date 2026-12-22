@@ -11,6 +11,7 @@ export function renderPromo(): string {
         </h2>
         <p class="section-desc">
           手抜き完了の自動ブロックから、1行ログ整理、3大AI同時レビュー、バグ解決音 <code>kachi</code> まで、<span class="nowrap-phrase">導入後の体験を38秒に凝縮しました。</span>
+          映像は2026年10月30日時点（29種）のもので、探索マップ <code>fog-map</code> など、いまは提供していないプラグインも映っています。
         </p>
       </div>
 
@@ -56,7 +57,7 @@ export function renderPromo(): string {
           </button>
           <button type="button" class="chapter-btn" data-seek="4.5" data-seek-end="11.5">
             <code>0:04</code>
-            <span>ログ1行化・影響マップ</span>
+            <span>ログの1行化</span>
           </button>
           <button type="button" class="chapter-btn" data-seek="11.5" data-seek-end="19.5">
             <code>0:11</code>
@@ -68,7 +69,7 @@ export function renderPromo(): string {
           </button>
           <button type="button" class="chapter-btn" data-seek="27.5" data-seek-end="99">
             <code>0:27</code>
-            <span>全21種まとめ・導入</span>
+            <span>全体まとめ・導入</span>
           </button>
         </div>
       </div>

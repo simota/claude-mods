@@ -1,3 +1,4 @@
+import { MODS } from '../data/mods';
 import { ICONS, renderCmdTokens } from './icons';
 
 export function renderWorkflowAndFooter(): string {
@@ -93,10 +94,10 @@ export function renderWorkflowAndFooter(): string {
 
       <div class="faq-list reveal">
         <details class="faq-item" open>
-          <summary><span class="faq-q">21個ぜんぶ入れる必要がありますか？重くなりませんか？</span></summary>
+          <summary><span class="faq-q">${MODS.length}個ぜんぶ入れる必要がありますか？重くなりませんか？</span></summary>
           <div class="faq-answer">
             <p>
-              いいえ、1個単位で好きなものだけ入れられます。各プラグインは完全に独立しており、画像変換や効果音再生もツールの返答を待たせない非同期処理になっているため、普段のレスポンスを邪魔しません（なお <code>self-audit</code> を入れた場合のみ、200文字以上の返答ごとにキャッシュ利用の軽量ルール照合が1回走ります）。
+              いいえ、1個単位で好きなものだけ入れられます。ほかのプラグインの検出結果を使う <code>loopback</code>・<code>hit-rate</code>・<code>rule-promote</code> 以外は1個だけで動きます。画像変換や効果音再生もツールの返答を待たせない非同期処理になっているため、普段のレスポンスを邪魔しません（自動でモデルを呼ぶのは2つだけです。<code>self-audit</code> は200文字以上の返答ごとにキャッシュを使ったルール照合を1回、<code>prompt-coach</code> は送信前の判定を小型モデルで1回行います）。
             </p>
           </div>
         </details>
@@ -111,10 +112,10 @@ export function renderWorkflowAndFooter(): string {
         </details>
 
         <details class="faq-item">
-          <summary><span class="faq-q"><code>review-mods</code> や <code>design-duel</code> は Codex や Antigravity が無くても動きますか？</span></summary>
+          <summary><span class="faq-q"><code>review-mods</code> など3大AIのプラグインは Codex や Antigravity が無くても動きますか？</span></summary>
           <div class="faq-answer">
             <p>
-              はい。<code>claude</code>・<code>codex</code>・<code>agy</code>（Antigravity CLI）のうち、手元のマシンに入っていてログイン済みのものを使って自動で動きます（<code>review-mods</code> は1つ以上、相互採点する <code>design-duel</code> は2つ以上あれば実行可能）。
+              はい。<code>claude</code>・<code>codex</code>・<code>agy</code>（Antigravity CLI）のうち、手元のマシンに入っていてログイン済みのものを使って自動で動きます（<code>review-mods</code>・<code>perf-review</code>・<code>ux-review</code> は1つ以上、互いに採点する <code>design-duel</code> は2つ以上必要です。<code>defense-debate</code> は1つでも穴探しまで動き、反論には2つ以上要ります）。
             </p>
           </div>
         </details>
@@ -181,7 +182,7 @@ claude plugin install kachi --marketplace simota/claude-mods</code></pre>
 
           <div class="final-btn-row">
             <a href="#mods" class="btn btn-secondary btn-lg">
-              <span>全21種から自由に選ぶ</span>
+              <span>全${MODS.length}種から自由に選ぶ</span>
               ${ICONS.arrowRight}
             </a>
             <a
@@ -212,7 +213,7 @@ claude plugin install kachi --marketplace simota/claude-mods</code></pre>
           <span class="brand-tag">marketplace: simota/claude-mods</span>
         </div>
         <p class="footer-note">
-          Claude Code の手抜き完了・見落とし・ログ氾濫を自動で防ぐ 21 個の拡張プラグイン集（MIT License）。
+          Claude Code の手抜き完了・見落とし・ログ氾濫を自動で防ぐ ${MODS.length} 個の拡張プラグイン集（MIT License）。
         </p>
       </div>
 
@@ -221,7 +222,7 @@ claude plugin install kachi --marketplace simota/claude-mods</code></pre>
         <a href="#shift">解決できること</a>
         <a href="#architecture">3大AI同時レビュー</a>
         <a href="#showcase">達成音試聴</a>
-        <a href="#mods">全21種一覧</a>
+        <a href="#mods">全${MODS.length}種一覧</a>
         <a href="#setup">入れ方</a>
         <a href="#faq">よくある質問</a>
         <a href="https://github.com/simota/claude-mods" target="_blank" rel="noopener noreferrer">GitHub</a>
