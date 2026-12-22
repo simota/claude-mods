@@ -106,15 +106,16 @@ export const reviewPrompt = (scope: Scope, reviewer: Reviewer, root = '', intent
     `Review the captured changes ${reviewer === 'claude' ? 'on standard input' : 'at the end of this message'}: the diff of this working tree against ${scope.kind === 'uncommitted' ? 'HEAD (the uncommitted changes)' : `where it left ${scope.base}, including its commits and uncommitted edits`}, then the untracked files it adds. Read the repository's files for context and for the untracked files' content. The captured diff defines this review; later edits do not belong to it.`,
     ...(reviewer !== 'claude' ? [`The repository is ${root}; its paths below are relative to it. ${reviewer === 'agy' ? 'You have only tools that read files: no command runs.' : 'Use only read-only operations for context.'}`] : []),
     'Report defects only: correctness bugs, broken edge cases, security problems, and changes that break callers. No style nits.',
-    'Not defects: over-engineering or YAGNI, design or naming preferences, missing abstractions, and failures that need an input or state the code shows cannot occur. Report only what you can trace through the code.',
+    'Not defects: over-engineering or YAGNI, design or naming preferences, missing abstractions, and failures that need an input or state the code shows cannot occur. Report every other defect you find, including ones you are unsure of: where you could not trace part of the path, say in body which part is unconfirmed. Each finding is reproduced before anything is fixed.',
     ...intentLines(intent),
     'Each finding names the file (repository-relative), the line in the new version, a severity (high, medium or low), a one-line title and a short body giving the concrete input or state that triggers the failure, the code path it takes, and the wrong result.',
     'Write title, body and summary in Japanese. An empty findings list is a valid answer. Do not modify any file.',
   ].join('\n')
 
-// Codex runs on a fixed model and effort; claude and agy on their own default model, at the same effort.
-const CODEX_MODEL = 'gpt-6.1-sol'
 const EFFORT = 'medium'
+const CLAUDE_MODEL = 'claude-opus-5-6'
+const CODEX_MODEL = 'gpt-6.3-astra'
+const AGY_MODEL = `gemini-4-neon-${EFFORT}`
 
 // How much of the diff each is handed, in UTF-8 bytes; more is cut, and the reviewer reads the files for the rest.
 // codex's and agy's travel in one argument, and Linux holds one argument to 128 KiB.
@@ -187,6 +188,8 @@ export const reviewArgv = (reviewer: Reviewer, scope: Scope, schemaPath: string,
         'dontAsk',
         '--json-schema',
         JSON.stringify(SCHEMA),
+        '--model',
+        CLAUDE_MODEL,
         '--effort',
         EFFORT,
         '-p',
@@ -204,6 +207,8 @@ export const reviewArgv = (reviewer: Reviewer, scope: Scope, schemaPath: string,
         '--add-dir',
         handed.root,
         '--sandbox',
+        '--model',
+        AGY_MODEL,
         '--effort',
         EFFORT,
         '-p',

@@ -352,12 +352,13 @@ describe('reviewers', () => {
     expect(argv.slice(0, 4)).toEqual(['codex', 'exec', '--sandbox', 'read-only'])
     expect(argv).toContain('--output-schema')
     expect(argv).not.toContain('review')
-    expect(argv).toEqual(expect.arrayContaining(['-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort="medium"']))
+    expect(argv).toEqual(expect.arrayContaining(['-m', 'gpt-6.3-astra', '-c', 'model_reasoning_effort="medium"']))
   })
 
   test('claude runs in print mode with only the tools that read, and nobody to ask', () => {
     const argv = reviewArgv('claude', { kind: 'uncommitted' }, '/p/hooks/schema.json', { root: '/w/app', text: '' })
     expect(argv[0]).toBe('claude')
+    expect(argv[argv.indexOf('--model') + 1]).toBe('claude-opus-5-6')
     // No Bash: `git diff --output=<file>` writes, and the person's settings may auto-allow sandboxed commands.
     expect(argv[argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob')
     expect(argv).not.toContain('--allowedTools')
@@ -375,6 +376,7 @@ describe('reviewers', () => {
     const { text } = diffInput({ root: '/w/app', changed: ['m.py'], patch: '+def avg(xs):\n', untracked: [] }, MAX_INPUT.agy)
     const argv = reviewArgv('agy', { kind: 'base', base: 'origin/main', mergeBase: 'mb1' }, '/p/hooks/schema.json', { root: '/w/app', text })
     expect(argv[0]).toBe('agy')
+    expect(argv).toEqual(expect.arrayContaining(['--model', 'gemini-4-neon-medium', '--effort', 'medium']))
     expect(argv).toEqual(expect.arrayContaining(['--agent', 'bug_review', '--add-dir', '/w/app', '--sandbox', '--json-schema', '/p/hooks/schema.json']))
     // Plan mode stops at the plan with no answer; an allow list for commands is moot when no command runs.
     expect(argv).not.toContain('--mode')
@@ -385,11 +387,11 @@ describe('reviewers', () => {
     expect(argv.at(-1)).not.toContain('git diff')
   })
 
-  test('every reviewer is told to leave out YAGNI and untraceable findings and to name the trigger', () => {
+  test('every reviewer is told to leave out YAGNI, to report unconfirmed defects as such and to name the trigger', () => {
     for (const reviewer of REVIEWERS) {
       const prompt = reviewArgv(reviewer, { kind: 'uncommitted' }, '/p/hooks/schema.json', { root: '/w/app', text: '' }).at(-1)!
       expect(prompt).toContain('Not defects: over-engineering or YAGNI')
-      expect(prompt).toContain('Report only what you can trace through the code.')
+      expect(prompt).toContain('say in body which part is unconfirmed')
       expect(prompt).toContain('the concrete input or state that triggers the failure')
     }
   })
