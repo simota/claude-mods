@@ -359,6 +359,7 @@ describe('reviewers', () => {
     const argv = reviewArgv('claude', { kind: 'uncommitted' }, '/p/hooks/schema.json', { root: '/w/app', text: '' })
     expect(argv[0]).toBe('claude')
     expect(argv[argv.indexOf('--model') + 1]).toBe('claude-opus-5-6')
+    expect(argv[argv.indexOf('--effort') + 1]).toBe('xhigh')
     // No Bash: `git diff --output=<file>` writes, and the person's settings may auto-allow sandboxed commands.
     expect(argv[argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob')
     expect(argv).not.toContain('--allowedTools')

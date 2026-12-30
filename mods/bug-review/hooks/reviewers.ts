@@ -113,6 +113,8 @@ export const reviewPrompt = (scope: Scope, reviewer: Reviewer, root = '', intent
   ].join('\n')
 
 const EFFORT = 'medium'
+// At medium, claude misses defects that it finds at xhigh, whatever the prompt asks for.
+const CLAUDE_EFFORT = 'xhigh'
 const CLAUDE_MODEL = 'claude-opus-5-6'
 const CODEX_MODEL = 'gpt-6.3-astra'
 const AGY_MODEL = `gemini-4-neon-${EFFORT}`
@@ -191,7 +193,7 @@ export const reviewArgv = (reviewer: Reviewer, scope: Scope, schemaPath: string,
         '--model',
         CLAUDE_MODEL,
         '--effort',
-        EFFORT,
+        CLAUDE_EFFORT,
         '-p',
         reviewPrompt(scope, reviewer, '', intent),
       ]

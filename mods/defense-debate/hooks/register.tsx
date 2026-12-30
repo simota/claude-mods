@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import type { Debater, Diff, Hole, Lane, Result, Round, Run, Scope } from '../types'
-import { DEBATERS, clockText, cutToBytes, debateArgv, debatersOf, failureText, hash, lineSplitter, names, readEvent, startFailureText } from './cli'
+import { CLAUDE_HUNT_EFFORT, DEBATERS, clockText, cutToBytes, debateArgv, debatersOf, failureText, hash, lineSplitter, names, readEvent, startFailureText } from './cli'
 import {
   MAX_COMMITS,
   MAX_DIFF,
@@ -301,7 +301,7 @@ async function ask($: Api, debater: Debater, prompt: string, schema: SchemaName,
   }
   try {
     if (isCancelled || isTimedOut()) throw new Error('stopped before start')
-    const argv = debateArgv(debater, debater === 'claude' ? prompt : `${prompt}\n\n${input.text}`, { path: `${$.plugin.root}/hooks/${schema}.schema.json`, value: SCHEMAS[schema] }, handed.root)
+    const argv = debateArgv(debater, debater === 'claude' ? prompt : `${prompt}\n\n${input.text}`, { path: `${$.plugin.root}/hooks/${schema}.schema.json`, value: SCHEMAS[schema] }, handed.root, schema === 'hunt' ? CLAUDE_HUNT_EFFORT : undefined)
     const stream = $.process.spawn(
       debater === 'claude'
         ? { argv, input: input.text, cwd: handed.root }

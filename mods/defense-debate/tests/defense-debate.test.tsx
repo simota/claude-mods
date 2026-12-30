@@ -528,6 +528,9 @@ describe('debate', () => {
     await ui.press({ key: 'debate' })
     await w.clock.settle()
     expect(rounds(w)).toEqual(['challenge:agy', 'challenge:claude', 'challenge:codex', 'hunt:agy', 'hunt:claude', 'hunt:codex'])
+    const claudeEffort = (round: string) => { const { argv } = w.spawned.find(s => s.debater === 'claude' && s.round === round)!; return argv[argv.indexOf('--effort') + 1] }
+    expect(claudeEffort('hunt')).toBe('xhigh')
+    expect(claudeEffort('challenge')).toBe('medium')
     const judged = (d: Debater) => labelsIn(w.spawned.find(s => s.debater === d && s.round === 'challenge')!.argv.at(-1)!)
     expect(judged('claude')).toEqual(['H2'])
     expect(judged('codex')).toEqual(['H1'])
