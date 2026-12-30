@@ -14,8 +14,6 @@ export const debatersOf = (option: unknown): Debater[] => {
 export const names = (debaters: readonly Debater[]) => debaters.join('・')
 
 const EFFORT = 'medium'
-/** claude's effort in the hunt: at medium it misses holes that it finds at xhigh. Judging and defending named holes stay at medium. */
-export const CLAUDE_HUNT_EFFORT = 'xhigh'
 const CLAUDE_MODEL = 'claude-opus-5-6'
 const CODEX_MODEL = 'gpt-6.3-astra'
 const AGY_MODEL = `gemini-4-neon-${EFFORT}`
@@ -29,7 +27,7 @@ export const AGY_AGENT = 'defense_debate'
  * settings, and the diff on standard input; agy as the read-only agent of the mod's own workspace, the repository added
  * beside it. `-p` comes last, so the prompt is never read as an option's value.
  */
-export const debateArgv = (debater: Debater, prompt: string, schema: { path: string; value: object }, root: string, claudeEffort: string = EFFORT): string[] => {
+export const debateArgv = (debater: Debater, prompt: string, schema: { path: string; value: object }, root: string): string[] => {
   switch (debater) {
     case 'codex':
       return ['codex', 'exec', '--sandbox', 'read-only', '--json', '--ephemeral', '--output-schema', schema.path, '-m', CODEX_MODEL, '-c', `model_reasoning_effort="${EFFORT}"`, prompt]
@@ -54,7 +52,7 @@ export const debateArgv = (debater: Debater, prompt: string, schema: { path: str
         '--model',
         CLAUDE_MODEL,
         '--effort',
-        claudeEffort,
+        EFFORT,
         '-p',
         prompt,
       ]
