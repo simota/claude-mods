@@ -2,7 +2,7 @@
 // `bun run scripts/copies.ts` checks them; `--sync` copies the one edited file of each group over the others.
 // Files of the review mods may also name their own mod and command in quotes ('bug-review', 'bug-diff'), which the
 // engine reads only from literals: there a copy is identical but for those names, and syncing writes each file its own.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -65,7 +65,8 @@ export function checkCopies(root: string): Outcome {
   return { ok: lines.length === 0, lines }
 }
 
-// What the last sync left in each group, so that before a commit a second edit is told from the copies of the first.
+// Every file as the last sync left it, so that before a commit a second edit is told from the copies of the first. The
+// time it was written is part of that: a file restored or edited since is an edit of its own, whatever it holds now.
 const SYNCED = '.cache/copies-synced.json'
 
 function lastSynced(root: string): Record<string, string> {
@@ -75,6 +76,8 @@ function lastSynced(root: string): Record<string, string> {
     return {}
   }
 }
+
+const stateOf = (root: string, path: string) => `${Bun.hash(readFileSync(join(root, path)))} ${statSync(join(root, path)).mtimeMs}`
 
 /**
  * Brings each group back to one content. The source is the group's file edited since the last sync, else the one
@@ -94,7 +97,7 @@ export function syncCopies(root: string): Outcome {
     }
     const read = (path: string) => readFileSync(join(root, path), 'utf8')
     const changed = present.filter(path => read(path) !== atHead(root, path))
-    const since = changed.filter(path => Bun.hash(openNames(group, path, read(path))).toString() !== synced[group[0]!])
+    const since = changed.filter(path => stateOf(root, path) !== synced[path])
     const edited = since.length > 0 ? since : changed
     const editedContents = new Set(edited.map(path => openNames(group, path, read(path))))
     if (editedContents.size > 1) {
@@ -109,7 +112,7 @@ export function syncCopies(root: string): Outcome {
       mkdirSync(dirname(join(root, path)), { recursive: true })
       writeFileSync(join(root, path), fillNames(path, content))
     }
-    synced[group[0]!] = Bun.hash(content).toString()
+    for (const path of group) synced[path] = stateOf(root, path)
     if (written.length > 0) lines.push(`sync: ${source} -> ${written.join(', ')}`)
   }
   mkdirSync(dirname(join(root, SYNCED)), { recursive: true })

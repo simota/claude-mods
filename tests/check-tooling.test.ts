@@ -186,6 +186,24 @@ describe('copies', () => {
     expect(text(hitShell!)).toEndWith('// second\n')
   })
 
+  test('a copy written again after a sync is an edit of its own, though it holds what that sync left', () => {
+    for (const group of [GROUPS[0]!, GROUPS.find(one => one.length === 2)!]) {
+      const root = copy(`copies-restored-${group.length}`)
+      const [first, second] = [join(root, group[0]!), join(root, group[1]!)]
+      const original = readFileSync(first, 'utf8')
+      writeFileSync(first, `${original}// X\n`)
+      expect(syncCopies(root).ok).toBe(true)
+      for (const file of group) writeFileSync(join(root, file), original)
+      // A file system may keep coarse times; a later write is later on any of them.
+      Bun.sleepSync(20)
+      writeFileSync(first, `${original}// X\n`)
+      writeFileSync(second, `${original}// Y\n`)
+      expect(syncCopies(root).lines.join('\n')).toContain('edited differently')
+      expect(readFileSync(first, 'utf8')).toEndWith('// X\n')
+      expect(readFileSync(second, 'utf8')).toEndWith('// Y\n')
+    }
+  })
+
   const reviews = GROUPS.find(group => group[0] === 'mods/bug-review/hooks/register.tsx')!
 
   test('a review mod\u2019s copy keeps the names of its own mod, and sync writes each its own', () => {
