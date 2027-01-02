@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 
 import { check, importsOf } from '../scripts/check-boundaries'
 import { GROUPS, checkCopies, syncCopies } from '../scripts/copies'
+import { baseOf, bump, unraised } from '../scripts/versions'
 
 const repo = resolve(import.meta.dir, '..')
 const scratch = mkdtempSync(join(tmpdir(), 'claude-mods-tooling-'))
@@ -171,8 +172,109 @@ describe('copies', () => {
     expect([shell, zukanShell, hitShell, kachiShell].map(file => readFileSync(join(root, file!), 'utf8'))).toEqual(before)
   })
 
+  test('before a commit, a second edit syncs over the copies of the first; two new edits still do not', () => {
+    const root = copy('copies-again')
+    const text = (file: string) => readFileSync(join(root, file), 'utf8')
+    writeFileSync(join(root, hitShell!), '// first\n', { flag: 'a' })
+    expect(syncCopies(root).ok).toBe(true)
+    writeFileSync(join(root, zukanShell!), '// second\n', { flag: 'a' })
+    expect(syncCopies(root).ok).toBe(true)
+    for (const file of GROUPS[0]!) expect(text(file)).toEndWith('// first\n// second\n')
+    writeFileSync(join(root, shell!), '// one\n', { flag: 'a' })
+    writeFileSync(join(root, kachiShell!), '// another\n', { flag: 'a' })
+    expect(syncCopies(root).lines.join('\n')).toContain(`edited differently: ${shell}, ${kachiShell}`)
+    expect(text(hitShell!)).toEndWith('// second\n')
+  })
+
+  const reviews = GROUPS.find(group => group[0] === 'mods/bug-review/hooks/register.tsx')!
+
+  test('a review mod\u2019s copy keeps the names of its own mod, and sync writes each its own', () => {
+    const root = copy('copies-named')
+    const [bug, perf, ux] = reviews.map(file => join(root, file))
+    writeFileSync(perf!, `${readFileSync(perf!, 'utf8')}const edited = ['perf-review', 'perf-diff']\n`)
+    expect(checkCopies(root).ok).toBe(false)
+    expect(syncCopies(root).ok).toBe(true)
+    expect(checkCopies(root)).toEqual({ ok: true, lines: [] })
+    for (const [file, own] of [[bug, 'bug'], [perf, 'perf'], [ux, 'ux']] as const) {
+      const text = readFileSync(file!, 'utf8')
+      expect(text).toContain(`plugin: '${own}-review'`)
+      expect(text.split('\n').at(-2)).toBe(`const edited = ['${own}-review', '${own}-diff']`)
+    }
+  })
+
+  test('a copy that names another mod, as a paste does, is a difference', () => {
+    const root = copy('copies-pasted')
+    cpSync(join(root, reviews[0]!), join(root, reviews[1]!))
+    expect(checkCopies(root).lines.join('\n')).toContain('its files differ')
+  })
+
   test('check runs the copy check', () => {
     expect(readFileSync(join(repo, 'scripts/check.ts'), 'utf8')).toContain("'scripts/copies.ts'")
+  })
+})
+
+describe('versions', () => {
+  const manifest = (version: string) => `{\n  "name": "a",\n  "version": "${version}"\n}\n`
+  const start = (name: string) => {
+    const root = tree(name, {
+      'mods/a/.claude-plugin/plugin.json': manifest('0.1.9'),
+      'mods/a/hooks/register.ts': 'export {}\n',
+      'mods/a/tests/a.test.ts': 'export {}\n',
+      'mods/b/.claude-plugin/plugin.json': manifest('1.0.0').replace('"a"', '"b"'),
+      'mods/b/hooks/register.ts': 'export {}\n',
+    })
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, stderr: 'pipe', env: { ...process.env, GIT_CEILING_DIRECTORIES: scratch } })
+      if (result.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.toString()}`)
+    }
+    git('init', '-q')
+    git('add', '-A')
+    git('commit', '-qm', 'start')
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    const base = baseOf(root)!
+    return { root, git, mods: () => unraised(root, base).map(one => one.mod), base, write: (path: string, text: string) => writeFileSync(join(root, path), text) }
+  }
+
+  test('a shipped file changed, added or deleted, committed or not, asks for a higher version', () => {
+    for (const change of ['edit', 'add', 'delete', 'commit']) {
+      const at = start(`versions-${change}`)
+      expect(at.mods()).toEqual([])
+      if (change === 'delete') rmSync(join(at.root, 'mods/a/hooks/register.ts'))
+      else at.write(`mods/a/hooks/${change === 'add' ? 'new' : 'register'}.ts`, 'export const a = 1\n')
+      if (change === 'commit') at.git('commit', '-qam', 'edit')
+      expect([change, ...at.mods()]).toEqual([change, 'a'])
+    }
+  })
+
+  test('tests are not shipped, a new mod has no earlier version, and a lower version is not a raised one', () => {
+    const at = start('versions-exempt')
+    at.write('mods/a/tests/a.test.ts', 'export const a = 1\n')
+    tree('versions-exempt', { 'mods/c/.claude-plugin/plugin.json': manifest('0.1.0'), 'mods/c/hooks/register.ts': 'export {}\n' })
+    expect(at.mods()).toEqual([])
+    at.write('mods/a/hooks/register.ts', 'export const a = 1\n')
+    at.write('mods/a/.claude-plugin/plugin.json', manifest('0.1.8'))
+    expect(at.mods()).toEqual(['a'])
+    at.write('mods/a/.claude-plugin/plugin.json', manifest('0.2.0'))
+    expect(at.mods()).toEqual([])
+  })
+
+  test('bump raises only the patch versions that need it, and a second run changes nothing', () => {
+    const at = start('versions-bump')
+    at.write('mods/a/hooks/register.ts', 'export const a = 1\n')
+    for (const one of unraised(at.root, at.base)) bump(at.root, one)
+    expect(readFileSync(join(at.root, 'mods/a/.claude-plugin/plugin.json'), 'utf8')).toBe(manifest('0.1.10'))
+    expect(at.mods()).toEqual([])
+    expect(readFileSync(join(at.root, 'mods/b/.claude-plugin/plugin.json'), 'utf8')).toContain('"1.0.0"')
+  })
+
+  test('without a base to compare with the check fails rather than passes', () => {
+    const at = start('versions-no-base')
+    at.git('update-ref', '-d', 'refs/remotes/origin/main')
+    expect(baseOf(at.root)).toBeUndefined()
+  })
+
+  test('check runs the versions check', () => {
+    expect(readFileSync(join(repo, 'scripts/check.ts'), 'utf8')).toContain("'scripts/versions.ts'")
   })
 })
 

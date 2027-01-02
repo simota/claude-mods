@@ -2,41 +2,15 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import type { Diff, Finding, IntentNote, Lane, Result, Reviewer, Run, Scope } from '../types'
-import { readChanges } from './fingerprint'
-import type { Changes } from './fingerprint'
-
-import {
-  AXES,
-  AXIS_NAMES,
-  REVIEWERS,
-  MAX_COMMITS,
-  MAX_INPUT,
-  briefOf,
-  briefPrompt,
-  cutToBytes,
-  detailLines,
-  diffInput,
-  clockText,
-  failureText,
-  fixPrompt,
-  hash,
-  lineSplitter,
-  location,
-  mergeReviews,
-  names,
-  parseReview,
-  readEvent,
-  reviewArgv,
-  reviewersIn,
-  reviewersOf,
-  scopeLabel,
-  startFailureText,
-  uncheckedIn,
-} from './reviewers'
+import { AGENTS, agentsOf, askAgent, clockText, names, runControl } from './agents'
+import { LENS } from './lens'
+import { axisLabel, briefOf, briefPrompt, coveredIn, fixPrompt, location, mergeReviews, parseReview, reviewAsk, reviewersIn, uncheckedIn } from './reviewers'
 import type { Handed, Intent, Review } from './reviewers'
+import { commitsOf, scopeLabel, targetOf } from './target'
 
+// The review mods hold this same file but for their own names in quotes (scripts/copies.ts): the engine reads an atom's
+// plugin and a command's name from literals, in the file that uses them. What sets a mod apart is in lens.ts.
 const PANE = 'perf-review'
-const PANE_TITLE = '性能レビュー'
 
 const diff = atom({ plugin: 'perf-review', key: 'diff' } as const, null as Diff | null)
 const run = atom({ plugin: 'perf-review', key: 'run' } as const, null as Run | null)
@@ -50,144 +24,23 @@ const SEVERITY_COLOR = { high: 'red', medium: 'yellow', low: 'gray' } as const
 
 type Api = EngineInterface
 
-let timeoutMin = 30
-let reviewers: Reviewer[] = [...REVIEWERS]
+// Set by register from the options; module-local, as a reload runs register again.
+let timeoutMin = LENS.timeoutMin
+let reviewers: Reviewer[] = [...AGENTS]
 let isSessionIntent = true
-let stops: (() => void)[] = []
-let isCancelled = false
+// The run going on, or the last one: module-local, as its children die with the module anyway.
+let control = runControl(timeoutMin)
 
-async function git($: Api, args: string[], stdin?: string) {
-  const ran = await $.process.run(['git', ...args], stdin === undefined ? undefined : { stdin })
-  return ran.exitCode === 0 && !ran.isStdoutTruncated ? ran.stdout : undefined
-}
-
-async function checkedGit($: Api, args: string[], stdin?: string) {
-  const text = await git($, args, stdin)
-  if (text === undefined) throw new Error('Git の差分を確認できません')
-  return text
-}
-
-async function headOf($: Api): Promise<string | undefined> {
-  const ran = await $.process.run(['git', 'rev-parse', 'HEAD'])
-  const head = ran.stdout.trim()
-  if (ran.exitCode === 0 && !ran.isStdoutTruncated && head !== '') return head
-
-  const hadTarget = (await read($, diff)) !== null || (await read($, result)) !== null || (await read($, measurementError)) !== null
-  if (!hadTarget && ran.exitCode !== 0 && !ran.isStdoutTruncated && !ran.isStderrTruncated) {
-    if (/^fatal: not a git repository\b/m.test(ran.stderr)) return undefined
-    if ((await git($, ['rev-parse', '--is-inside-work-tree']))?.trim() === 'true') {
-      const branch = (await git($, ['symbolic-ref', '--quiet', 'HEAD']))?.trim()
-      if (branch?.startsWith('refs/heads/')) {
-        const exists = await $.process.run(['git', 'show-ref', '--verify', '--quiet', branch])
-        if (exists.exitCode === 1 && !exists.isStdoutTruncated && !exists.isStderrTruncated && exists.stdout === '' && exists.stderr === '') return undefined
-      }
-    }
-  }
-  throw new Error('Git の HEAD を取得できず、差分を確認できません')
-}
-
-const BASES = ['origin/main', 'origin/master', 'main', 'master']
-
-async function defaultBase($: Api) {
-  const remote = (await git($, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']))?.trim()
-  if (remote !== undefined && remote !== '') {
-    return remote
-  }
-  for (const ref of BASES) {
-    if ((await git($, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])) !== undefined) return ref
-  }
-  return undefined
-}
-
-const LONG_LIVED = ['main', 'master', 'develop', 'development', 'dev', 'trunk']
-
-const refLines = (text: string) => text.split('\n').filter(line => line !== '')
-const shortName = (ref: string) => ref.replace(/^refs\/(heads|remotes)\//, '')
-const branchName = (ref: string) => (ref.startsWith('refs/remotes/') ? shortName(ref).replace(/^[^/]+\//, '') : shortName(ref))
-
-async function commitOf($: Api, revision: string) {
-  const ran = await $.process.run(['git', 'rev-parse', '--verify', '--quiet', `${revision}^{commit}`])
-  const found = ran.stdout.trim()
-  if (ran.exitCode === 0 && !ran.isStdoutTruncated && found !== '') return found
-  if (ran.exitCode === 1 && ran.stdout === '' && ran.stderr === '') return undefined
-  throw new Error('Git の差分を確認できません')
-}
-
-async function aheadOfFork($: Api, fork: string, candidates: ReadonlySet<string>) {
-  const ran = await $.process.run(['git', 'for-each-ref', '--contains', fork, `--format=%(refname)%09%(ahead-behind:${fork})`, 'refs/heads', 'refs/remotes'])
-  if (ran.exitCode === 0 && !ran.isStdoutTruncated) {
-    return refLines(ran.stdout)
-      .map(line => line.split('\t'))
-      .filter(([ref]) => candidates.has(ref!))
-      .map(([ref, counts]) => ({ ref: ref!, ahead: Number(counts!.split(' ')[0]) }))
-  }
-  if (ran.exitCode !== 128 || !/unknown field name/.test(ran.stderr)) throw new Error('Git の差分を確認できません')
-  const holding = refLines(await checkedGit($, ['for-each-ref', '--contains', fork, '--format=%(refname)', 'refs/heads', 'refs/remotes'])).filter(ref => candidates.has(ref))
-  return Promise.all(holding.map(async ref => ({ ref, ahead: Number((await checkedGit($, ['rev-list', '--count', `${fork}..${ref}`])).trim()) })))
-}
-
-async function baseRef($: Api) {
-  const fallback = await defaultBase($)
-  const defaults = fallback === undefined ? [] : [fallback, fallback.replace(/^origin\//, '')]
-  const current = (await git($, ['symbolic-ref', '--quiet', 'HEAD']))?.trim().replace(/^refs\/heads\//, '')
-  const all = refLines(await checkedGit($, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes']))
-  const withoutHead = new Set(refLines(await checkedGit($, ['for-each-ref', '--no-contains', 'HEAD', '--format=%(refname)', 'refs/heads', 'refs/remotes'])))
-  const others = new Set(
-    all.filter(ref => {
-      if (/^refs\/remotes\/[^/]+\/HEAD$/.test(ref)) return false
-      if (ref === `refs/heads/${current}`) return false
-      if (defaults.includes(shortName(ref))) return true
-      if (ref.startsWith('refs/remotes/') && branchName(ref) === current) return false
-      return withoutHead.has(ref)
-    }),
-  )
-  if (others.size === 0) return fallback
-
-  const own = await checkedGit($, ['rev-list', '--count', '--first-parent', 'HEAD', '--stdin'], [...others].map(ref => `^${ref}\n`).join(''))
-  const fork = await commitOf($, `HEAD~${own.trim()}`)
-  if (fork === undefined) return fallback
-
-  const rank = (ref: string) =>
-    defaults.includes(shortName(ref)) ? defaults.indexOf(shortName(ref)) : (LONG_LIVED.includes(branchName(ref)) ? 2 : 4) + (ref.startsWith('refs/remotes/') ? 0 : 1)
-  const nearest = (await aheadOfFork($, fork, others)).sort((a, b) => a.ahead - b.ahead || rank(a.ref) - rank(b.ref))[0]
-  return nearest === undefined ? fallback : shortName(nearest.ref)
-}
-
-async function mergeBaseOf($: Api, base: string) {
-  const ran = await $.process.run(['git', 'merge-base', base, 'HEAD'])
-  const found = ran.stdout.trim()
-  if (ran.exitCode === 0 && !ran.isStdoutTruncated && found !== '') return found
-  if (ran.exitCode === 1 && ran.stdout === '' && ran.stderr === '') return undefined
-  throw new Error('Git の差分を確認できません')
-}
-
-type MeasuredDiff = Diff & { changes: Changes }
-
-async function measure($: Api): Promise<MeasuredDiff | null> {
-  const head = await headOf($)
-  if (head === undefined) {
-    return null
-  }
-
-  const base = await baseRef($)
-  const mergeBase = base === undefined ? undefined : await mergeBaseOf($, base)
-  const from = mergeBase ?? 'HEAD'
-  const changes = await readChanges($, from)
-  if (changes.files === 0) return null
-  return {
-    key: hash(`${base === undefined || mergeBase === undefined ? '' : `${base}\n${mergeBase}\n`}${head}\n${changes.fingerprint}`),
-    scope: base === undefined || mergeBase === undefined ? { kind: 'uncommitted' } : { kind: 'base', base, mergeBase },
-    files: changes.files,
-    insertions: changes.insertions,
-    deletions: changes.deletions,
-    changes,
-  }
-}
-
+/** Measures the diff again. The public state stays small; only the in-flight run owns the captured patch. */
 async function refresh($: Api) {
   try {
-    const now = await measure($)
-    await update($, diff, () => now === null ? null : { key: now.key, scope: now.scope, files: now.files, insertions: now.insertions, deletions: now.deletions })
+    const isFirst = (await read($, diff)) === null && (await read($, result)) === null && (await read($, measurementError)) === null
+    const now = await targetOf($, isFirst)
+    await update($, diff, () => {
+      if (now === null) return null
+      const { files, insertions, deletions, changed, untracked } = now.changes
+      return { key: now.key, scope: now.scope, files, insertions, deletions, ...LENS.diffFields([...changed, ...untracked]) }
+    })
     await update($, measurementError, () => null)
     return now
   } catch (err) {
@@ -199,12 +52,26 @@ async function refresh($: Api) {
 
 const visibleFindings = (all: readonly Finding[], hidden: readonly string[]) => all.filter(f => !hidden.includes(f.id))
 
+/** What a result did not cover: reviewers that failed, those that saw only part of the diff, and axes left unanswered. */
 const partialNote = (done: Result) => {
+  const failed = done.failures.map(f => f.reviewer)
   const cut = done.reviews.filter(r => r.isCut).map(r => r.reviewer)
-  const unchecked = done.reviews.flatMap(r => (uncheckedIn(r.coverage).length === 0 ? [] : [`${r.reviewer} は${uncheckedIn(r.coverage).length}観点が未確認`]))
-  return `${done.failures.length === 0 ? '' : ` · ${names(done.failures.map(f => f.reviewer))} 失敗`}${cut.length === 0 ? '' : ` · ${names(cut)} は差分の一部のみ`}${unchecked.map(text => ` · ${text}`).join('')}`
+  return [
+    ...(failed.length === 0 ? [] : [`${names(failed)} 失敗`]),
+    ...(cut.length === 0 ? [] : [`${names(cut)} は差分の一部のみ`]),
+    ...done.reviews.flatMap(r => (uncheckedIn(r.coverage).length === 0 ? [] : [`${r.reviewer} は${uncheckedIn(r.coverage).length}観点が未確認`])),
+  ]
+    .map(note => ` · ${note}`)
+    .join('')
 }
 
+/** A finding's axis before what follows it; '' in a review without axes. */
+const labelled = (f: Finding, gap: string) => {
+  const label = axisLabel(f.opinions[0]!)
+  return label === undefined ? '' : `${label}${gap}`
+}
+
+/** What the reviewers were told the change is for, in a line. */
 const intentText = (note: IntentNote) => {
   const from = [...(note.brief === '' ? [] : ['会話のブリーフ']), ...(note.commits === 0 ? [] : [`コミット${note.commits}件`])]
   return `意図: ${from.length === 0 ? 'なし' : from.join('・')}${note.briefSkipped === null ? '' : ` · 会話: ${note.briefSkipped}`}`
@@ -216,16 +83,16 @@ async function setStatus($: Api) {
   const r = await read($, run)
   if (r !== null) {
     const finished = r.lanes.filter(lane => lane.state !== 'running').length
-    $.ui.status(`⚡ perf ${clockText(r.elapsedS)} (${finished}/${r.lanes.length})`)
+    $.ui.status(`${LENS.icon} ${LENS.short} ${clockText(r.elapsedS)} (${finished}/${r.lanes.length})`)
     return
   }
   if ((await read($, measurementError)) !== null || (await read($, error)) !== null) {
-    $.ui.status('⚡ perf 失敗')
+    $.ui.status(`${LENS.icon} ${LENS.short} 失敗`)
     return
   }
   const done = await read($, result)
   const isStale = done !== null && (await read($, diff))?.key !== done.key
-  $.ui.status(done === null ? undefined : `⚡ perf ${visibleFindings(done.findings, await read($, dismissed)).length}件${partialNote(done)}${isStale ? ' · 古い' : ''}`)
+  $.ui.status(done === null ? undefined : `${LENS.icon} ${LENS.short} ${visibleFindings(done.findings, await read($, dismissed)).length}件${partialNote(done)}${isStale ? ' · 古い' : ''}`)
 }
 
 async function tickRun($: Api) {
@@ -239,15 +106,11 @@ const setLane = ($: Api, reviewer: Reviewer, lane: Partial<Lane>) =>
 
 type Outcome = { reviewer: Reviewer; review?: Review; error?: string; isCut?: boolean }
 
-async function commitsOf($: Api, scope: Scope) {
-  if (scope.kind === 'uncommitted') return { text: '', count: 0 }
-  const messages = (await checkedGit($, ['log', '--format=%x1e%B', `${scope.mergeBase}..HEAD`]))
-    .split('\x1e')
-    .map(message => message.trim())
-    .filter(message => message !== '')
-  return { text: cutToBytes(messages.join('\n---\n'), MAX_COMMITS), count: messages.length }
-}
-
+/**
+ * What the change is meant to do, for every reviewer: the session's conversation, asked as a fork of itself for
+ * a brief of the specification and the decisions, and the commit messages. A brief that cannot be had is said, not
+ * fatal: the review goes on without it.
+ */
 async function intentOf($: Api, scope: Scope, handed: Handed): Promise<{ intent: Intent; note: IntentNote }> {
   const commits = await commitsOf($, scope)
   let brief = ''
@@ -269,77 +132,15 @@ async function intentOf($: Api, scope: Scope, handed: Handed): Promise<{ intent:
   return { intent: { brief, commits: commits.text }, note: { brief, briefSkipped: skipped, commits: commits.count } }
 }
 
-async function reviewWith($: Api, reviewer: Reviewer, scope: Scope, handed: Handed, intent: Intent, isTimedOut: () => boolean): Promise<Outcome> {
-  const split = lineSplitter()
-  let message: string | undefined
-  let failure: string | undefined
-  let pendingError: string | undefined
-  let isComplete = false
-  let stderr = ''
-  let code: number | null | undefined
-  let startError: string | undefined
-  let isCut = false
-  const observe = async (line: string) => {
-    const seen = readEvent(reviewer, line)
-    if (seen.isNewTurn) {
-      message = undefined
-      isComplete = false
-    }
-    if (seen.message !== undefined) {
-      message = seen.message
-      isComplete = false
-    }
-    if (seen.error !== undefined) {
-      pendingError = seen.error
-      isComplete = false
-    }
-    failure = seen.failure ?? failure
-    if (seen.isComplete) {
-      isComplete = true
-      pendingError = undefined
-    }
-    if (seen.phase !== undefined) await setLane($, reviewer, { phase: seen.phase })
-  }
-  try {
-    if (isCancelled || isTimedOut()) throw new Error('stopped before start')
-    const input = diffInput(handed, MAX_INPUT[reviewer])
-    isCut = input.isCut
-    const argv = reviewArgv(reviewer, scope, `${$.plugin.root}/hooks/schema.json`, { root: handed.root, text: input.text }, intent)
-    const stream = $.process.spawn(
-      reviewer === 'claude'
-        ? { argv, input: input.text, cwd: handed.root }
-        : reviewer === 'agy'
-          ? { argv, cwd: `${$.plugin.root}/agy` }
-          : { argv, cwd: handed.root },
-    )
-    stops.push(() => void stream.return(undefined as never))
-    for await (const chunk of stream) {
-      if (chunk.stream === 'stderr') {
-        stderr = (stderr + chunk.text).slice(-4000)
-        continue
-      }
-      for (const line of split(chunk.text)) {
-        await observe(line)
-      }
-    }
-    for (const line of split.flush()) await observe(line)
-    code = (await stream.result).code
-  } catch (err) {
-    startError = startFailureText(reviewer, err)
-  }
-
+/** One reviewer's answer, or why there is none. */
+async function reviewWith($: Api, reviewer: Reviewer, scope: Scope, handed: Handed, intent: Intent): Promise<Outcome> {
+  const { ask, isCut } = reviewAsk(reviewer, scope, $.plugin.root, handed, intent)
+  const answer = await askAgent($, ask, control, phase => setLane($, reviewer, { phase }))
   let outcome: Outcome
-  if (isTimedOut()) {
-    outcome = { reviewer, error: `${timeoutMin}分で打ち切りました` }
-  } else if (startError !== undefined || code !== 0 || failure !== undefined || pendingError !== undefined || !isComplete || message === undefined) {
-    const reason = failure ?? pendingError ?? (code === 0 && !isComplete ? 'レビューの完了を確認できません' : undefined)
-    outcome = { reviewer, error: startError ?? failureText(reviewer, stderr, reason, code ?? null) }
-  } else {
-    try {
-      outcome = { reviewer, review: parseReview(message), isCut }
-    } catch (err) {
-      outcome = { reviewer, error: (err as Error).message }
-    }
+  try {
+    outcome = 'error' in answer ? { reviewer, error: answer.error } : { reviewer, review: parseReview(answer.message), isCut }
+  } catch (err) {
+    outcome = { reviewer, error: (err as Error).message }
   }
   await setLane($, reviewer, { state: outcome.review === undefined ? 'failed' : 'done' })
   return outcome
@@ -353,6 +154,7 @@ async function review($: Api) {
     return
   }
 
+  // Decided inside the write, so two presses before the redraw start one set of children.
   const startedAt = await $.clock.now()
   const chosen = reviewers
   let isFirst = false
@@ -363,36 +165,34 @@ async function review($: Api) {
   if (!isFirst) {
     return
   }
+  // A new run replaces the last one: its findings go now, not when (or if) the new ones arrive.
   await update($, result, () => null)
   await update($, dismissed, () => [])
+  // Retrying is not recovery: cancellation must leave the last failure visible.
   await update($, hiddenFor, () => null)
-  isCancelled = false
-  stops = []
-  let isTimedOut = false
+  control = runControl(timeoutMin)
 
   const tick = $.clock.every(1000, () => void tickRun($))
-  const limit = $.clock.after(timeoutMin * 60_000, () => {
-    isTimedOut = true
-    for (const stop of stops) stop()
-  })
+  const limit = $.clock.after(timeoutMin * 60_000, control.timeOut)
   let outcomes: Outcome[]
   let intentNote: IntentNote
   try {
+    // Gathered once, before any reviewer starts, so all three review against the same intent.
     await update($, run, r => (r === null ? r : { ...r, lanes: r.lanes.map(lane => ({ ...lane, phase: '意図を整理中' })) }))
     const gathered = await intentOf($, target.scope, target.changes)
     intentNote = gathered.note
     await update($, run, r => (r === null ? r : { ...r, lanes: r.lanes.map(lane => ({ ...lane, phase: '起動中' })) }))
-    outcomes = await Promise.all(chosen.map(reviewer => reviewWith($, reviewer, target.scope, target.changes, gathered.intent, () => isTimedOut)))
+    outcomes = await Promise.all(chosen.map(reviewer => reviewWith($, reviewer, target.scope, target.changes, gathered.intent)))
   } finally {
     tick.cancel()
     limit.cancel()
-    stops = []
   }
 
-  if (!isCancelled) {
+  if (!control.isCancelled) {
     const answered = outcomes.flatMap(o => (o.review === undefined ? [] : [{ reviewer: o.reviewer, review: o.review, isCut: o.isCut === true }]))
     const failures = outcomes.flatMap(o => (o.error === undefined ? [] : [{ reviewer: o.reviewer, error: o.error }]))
     if (answered.length === 0) {
+      // No reviewer answered: nothing stands for a review, least of all an earlier one.
       await update($, error, () => failures.map(f => `${f.reviewer}: ${f.error}`).join(' / '))
     } else {
       const findings = mergeReviews(answered)
@@ -402,10 +202,11 @@ async function review($: Api) {
       await update($, error, () => null)
       await update($, dismissed, () => [])
       const failed = failures.length === 0 ? '' : `（${names(failures.map(f => f.reviewer))} は失敗）`
-      $.ui.toast(findings.length === 0 ? `⚡ 性能レビュー: 指摘なし${failed}` : `⚡ 性能レビュー: ${findings.length}件の指摘${failed}`)
+      $.ui.toast(`${LENS.icon} ${LENS.title}: ${findings.length === 0 ? '指摘なし' : `${findings.length}件の指摘`}${failed}`)
     }
   }
   await update($, run, () => null)
+  // A review is asynchronous: edits while it ran must not keep the old result current.
   await refresh($)
   await setStatus($)
 }
@@ -417,32 +218,31 @@ async function failRun($: Api, err: unknown) {
 }
 
 function startReview($: Api) {
+  // Outlives the press that started it: the children's lives, ended by 中止, the timeout or the module.
   void review($).catch(err => failRun($, err))
 }
 
-function cancel() {
-  isCancelled = true
-  for (const stop of stops) stop()
-}
+const cancel = () => control.cancel()
 
 async function fill($: Api, findings: readonly Finding[], scope: Scope) {
   await $.prompt.fill({ text: fixPrompt(findings, scope), mode: 'insert' })
 }
 
 async function openPane($: Api) {
-  await $.ui.open({ id: PANE, title: PANE_TITLE })
+  await $.ui.open({ id: PANE, title: LENS.title })
 }
 
 export const register: Register = (on, options) => {
-  timeoutMin = typeof options.timeoutMin === 'number' && options.timeoutMin > 0 ? options.timeoutMin : 30
-  reviewers = reviewersOf(options.reviewers)
+  timeoutMin = typeof options.timeoutMin === 'number' && options.timeoutMin > 0 ? options.timeoutMin : LENS.timeoutMin
+  reviewers = agentsOf(options.reviewers)
   isSessionIntent = options.sessionIntent !== false
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    // A reload killed any child this module had: what it was doing is over.
     await update($, run, () => null)
-    await $.command.register({ name: 'perf-diff', description: `${names(reviewers)} に現在の差分の性能をレビューさせる（読み取り専用）` })
-    await $.command.register({ name: 'perf-review', description: '性能レビューの指摘をペインで開く' })
+    await $.command.register({ name: 'perf-diff', description: `${names(reviewers)} に${LENS.diffCommandText}（読み取り専用）` })
+    await $.command.register({ name: 'perf-review', description: `${LENS.title}の指摘をペインで開く` })
     await refresh($)
     await setStatus($)
     return started
@@ -459,15 +259,15 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'perf-diff' }, async $ => {
     if ((await read($, run)) !== null) {
-      return { text: '性能レビューはもう走っています。' }
+      return { text: `${LENS.title}はもう走っています。` }
     }
     startReview($)
-    return { text: `${names(reviewers)} の性能レビューを始めました。結果は入力欄の上の帯と /perf-review に出ます。` }
+    return { text: `${names(reviewers)} の${LENS.title}を始めました。結果は入力欄の上の帯と /${LENS.name} に出ます。` }
   })
 
   on('command.run', { command: 'perf-review' }, async $ => {
     await openPane($)
-    return { text: '性能レビューのペインを開きました。' }
+    return { text: `${LENS.title}のペインを開きました。` }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -483,6 +283,7 @@ export const register: Register = (on, options) => {
     const closedFor = await read($, hiddenFor)
     const { Box, Button, Text } = $.ui.resolve(e)
 
+    // Stack this row above what the plugins beneath and the engine draw, rather than in its place.
     const below = await next(e)
     const stack = (row: RenderChildren) => (
       <Box flexDirection="column">
@@ -495,18 +296,19 @@ export const register: Register = (on, options) => {
       return stack(
         <Box>
           <Text color="cyan" wrap="truncate-end">
-            ⚡ {clockText(running.elapsedS)} · {running.lanes.map(laneText).join(' · ')}{' '}
+            {LENS.icon} {clockText(running.elapsedS)} · {running.lanes.map(laneText).join(' · ')}{' '}
           </Text>
           <Button key="cancel" label="中止" onPress={cancel} />
         </Box>,
       )
     }
     if (failed !== null) {
+      // Dismissal hides the band, not the failure that invalidated the last result.
       if (unmeasured === null && closedFor === `error:${failed}`) return below
       return stack(
         <Box>
           <Text color="red" wrap="truncate-end">
-            ⚡ 性能レビュー失敗: {failed}{' '}
+            {LENS.icon} {LENS.title}失敗: {failed}{' '}
           </Text>
           {now !== null && <Button key="retry" label="再試行" variant="primary" onPress={() => startReview($)} />}
           {unmeasured !== null ? (
@@ -533,10 +335,12 @@ export const register: Register = (on, options) => {
         const said = done.reviews.filter(r => r.summary !== '').map(r => `${r.reviewer}: ${r.summary}`).join(' / ')
         return stack(
           <Box>
+            {/* A partial result is not a clean one: a reviewer that failed found nothing only by not looking. */}
             <Text color={partial === '' ? 'green' : 'yellow'} wrap="truncate-end">
-              ⚡ 性能の指摘なし（{names(done.reviews.map(r => r.reviewer))}）{partial}
+              {LENS.icon} {LENS.cleanText}（{names(done.reviews.map(r => r.reviewer))}）{partial}
               {said === '' ? '' : ` · ${said}`}{' '}
             </Text>
+            {/* Reviewing the same diff again can bring back a failed reviewer or an axis, not the part a cut one missed. */}
             {(done.failures.length > 0 || done.reviews.some(r => uncheckedIn(r.coverage).length > 0)) && <Button key="again" label="再レビュー" onPress={() => startReview($)} />}
             {close}
           </Box>,
@@ -545,7 +349,7 @@ export const register: Register = (on, options) => {
       return stack(
         <Box>
           <Text color={SEVERITY_COLOR[top.severity]} wrap="truncate-end">
-            ⚡ {top.severity} · {AXES[top.axis].label} · {location(top)} {top.title}（{names(reviewersIn(top))}）
+            {LENS.icon} {top.severity} · {labelled(top, ' · ')}{location(top)} {top.title}（{names(reviewersIn(top))}）
             {left.length > 1 ? ` · ほか${left.length - 1}件` : ''}
             {partial}{' '}
           </Text>
@@ -557,14 +361,16 @@ export const register: Register = (on, options) => {
       )
     }
 
+    if (!LENS.isOffered(now) && done === null) return below
+
     const stale = done === null ? '' : ` · 前回の${done.findings.length}件は古い`
     return stack(
       <Box>
         <Text dimColor wrap="truncate-end">
-          ⚡ 性能未レビュー（{scopeLabel(now.scope)}） {now.files}ファイル +{now.insertions} −{now.deletions}
+          {LENS.icon} {LENS.unreviewedText}（{scopeLabel(now.scope)}） {now.files}ファイル +{now.insertions} −{now.deletions}
           {stale}{' '}
         </Text>
-        <Button key="review" label={`${names(reviewers)} で性能レビュー`} variant="primary" onPress={() => startReview($)} />
+        <Button key="review" label={`${names(reviewers)} で${LENS.title}`} variant="primary" onPress={() => startReview($)} />
         {close}
       </Box>,
     )
@@ -597,7 +403,7 @@ export const register: Register = (on, options) => {
           {running !== null ? (
             <Button key="cancel" label="中止" onPress={cancel} />
           ) : (
-            now !== null && <Button key="review" label={`${names(reviewers)} で性能レビュー`} variant="primary" onPress={() => startReview($)} />
+            now !== null && <Button key="review" label={`${names(reviewers)} で${LENS.title}`} variant="primary" onPress={() => startReview($)} />
           )}
         </Box>
         {done !== null &&
@@ -626,19 +432,20 @@ export const register: Register = (on, options) => {
             </Text>
           ))}
         {done !== null &&
+          // Every finding: the engine scrolls the pane's body over a tree taller than it.
           left.map(f => (
             <Box flexDirection="column" key={`f-${f.id}`}>
               <Box>
                 <Text color={SEVERITY_COLOR[f.severity]} dimColor={isStale} wrap="truncate-end">
-                  {f.severity} {AXES[f.axis].label} {location(f)} {f.title}（{names(reviewersIn(f))}）{' '}
+                  {f.severity} {labelled(f, ' ')}{location(f)} {f.title}（{names(reviewersIn(f))}）{' '}
                 </Text>
                 <Button key={`fix-${f.id}`} label="直させる" onPress={() => fill($, [f], done.scope)} />
                 <Button key={`drop-${f.id}`} label="却下" onPress={() => update($, dismissed, all => [...all, f.id])} />
               </Box>
               {f.opinions.map(o => (
                 <Box flexDirection="column" key={`o-${f.id}-${o.reviewer}`}>
-                  {[`${o.reviewer}: ${o.title}`, ...detailLines(o)].map((line, i) => (
-                    <Text key={`o-${f.id}-${o.reviewer}-${i}`} dimColor wrap="wrap">
+                  {LENS.paneLines(o).map((line, i) => (
+                    <Text key={`o-${f.id}-${o.reviewer}-${i}`} dimColor wrap={LENS.paneWrap}>
                       {i === 0 ? '  ' : '    '}
                       {line}
                     </Text>
@@ -648,17 +455,17 @@ export const register: Register = (on, options) => {
             </Box>
           ))}
         {done !== null &&
-          AXIS_NAMES.map(axis => (
-            <Box flexDirection="column" key={`axis-${axis}`}>
+          LENS.axes.map(axis => (
+            <Box flexDirection="column" key={`axis-${axis.name}`}>
               <Text bold>
-                {AXES[axis].label}（{left.filter(f => f.axis === axis).length}件）
+                {axis.label}（{left.filter(f => LENS.axisOf(f.opinions[0]!) === axis.name).length}件）
               </Text>
               {done.reviews.map(r => {
-                const isUnchecked = uncheckedIn(r.coverage).includes(axis)
+                const covered = coveredIn(r.coverage, axis.name)
                 return (
-                  <Text key={`axis-${axis}-${r.reviewer}`} dimColor={!isUnchecked} color={isUnchecked ? 'yellow' : undefined} wrap="wrap">
+                  <Text key={`axis-${axis.name}-${r.reviewer}`} dimColor={covered !== ''} color={covered === '' ? 'yellow' : undefined} wrap="wrap">
                     {'  '}
-                    {r.reviewer}: {isUnchecked ? '未確認' : r.coverage[axis]}
+                    {r.reviewer}: {covered === '' ? '未確認' : covered}
                   </Text>
                 )
               })}

@@ -1,5 +1,5 @@
 import type { Critique, Duelist, Proposal, Scores, Standing } from '../types'
-import { bytes, cutToBytes, hash, names } from './cli'
+import { capped, fenced, hash, isObject, names } from './agents'
 
 const PROPOSAL_FIELDS = ['title', 'summary', 'approach', 'tradeoffs', 'risks'] as const
 const SCORE_FIELDS = ['correctness', 'simplicity', 'risk', 'fit'] as const
@@ -44,13 +44,6 @@ export type SchemaName = keyof typeof SCHEMAS
 const MAX_TOPIC = 8_000
 const MAX_PROPOSAL = 20_000
 const MAX_OBJECTION = 4_000
-const CUT = '…（ここで切りました）'
-
-const capped = (text: string, max: number) => (bytes(text) <= max ? text : `${cutToBytes(text, max - bytes(CUT))}${CUT}`)
-
-/** Quoted in a fence that nothing inside can close. */
-const fenced = (text: string) => ['````text', text.replace(/`{4,}/g, '```'), '````'].join('\n')
-
 const proposalText = (proposal: Proposal) =>
   capped(
     [
@@ -109,7 +102,6 @@ export const revisePrompt = (topic: string, duelist: Duelist, root: string, prop
   ].join('\n')
 
 const invalid = () => new Error('回答の形式が不正です（JSON スキーマに一致しません）')
-const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const exactly = (value: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(value).length === keys.length && keys.every(key => key in value)
 
@@ -122,7 +114,7 @@ const json = (text: string) => {
 }
 
 const proposalOf = (raw: unknown, extra: readonly string[] = []): Proposal => {
-  if (!object(raw) || !exactly(raw, [...PROPOSAL_FIELDS, ...extra]) || ![...PROPOSAL_FIELDS, ...extra].every(key => typeof raw[key] === 'string')) throw invalid()
+  if (!isObject(raw) || !exactly(raw, [...PROPOSAL_FIELDS, ...extra]) || ![...PROPOSAL_FIELDS, ...extra].every(key => typeof raw[key] === 'string')) throw invalid()
   if ((raw.title as string).trim() === '') throw invalid()
   const [title, summary, approach, tradeoffs, risks] = PROPOSAL_FIELDS.map(key => raw[key] as string)
   return { title: title!, summary: summary!, approach: approach!, tradeoffs: tradeoffs!, risks: risks! }
@@ -139,9 +131,9 @@ export const parseRevision = (text: string): { proposal: Proposal; rebuttal: str
 /** One critique for each label handed and no other: a judge never scores its own proposal, nor one twice. */
 export const parseCritiques = (text: string, labels: readonly string[]): { label: string; scores: Scores; objection: string }[] => {
   const raw = json(text)
-  if (!object(raw) || !exactly(raw, ['critiques']) || !Array.isArray(raw.critiques)) throw invalid()
+  if (!isObject(raw) || !exactly(raw, ['critiques']) || !Array.isArray(raw.critiques)) throw invalid()
   const critiques = raw.critiques.map((one: unknown) => {
-    if (!object(one) || !exactly(one, ['label', ...SCORE_FIELDS, 'objection']) || typeof one.label !== 'string' || typeof one.objection !== 'string') throw invalid()
+    if (!isObject(one) || !exactly(one, ['label', ...SCORE_FIELDS, 'objection']) || typeof one.label !== 'string' || typeof one.objection !== 'string') throw invalid()
     if (!SCORE_FIELDS.every(key => Number.isInteger(one[key]) && (one[key] as number) >= 1 && (one[key] as number) <= 5)) throw invalid()
     const [correctness, simplicity, risk, fit] = SCORE_FIELDS.map(key => one[key] as number)
     return { label: one.label.trim().toUpperCase(), scores: { correctness: correctness!, simplicity: simplicity!, risk: risk!, fit: fit! }, objection: one.objection }

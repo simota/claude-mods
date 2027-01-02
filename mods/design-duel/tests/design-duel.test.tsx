@@ -3,7 +3,7 @@ import type { Engine, MockClock } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
 
 import type { Duelist, Proposal } from '../types'
-import { duelArgv, duelistsOf, lineSplitter } from '../hooks/cli'
+import { agentArgv, agentsOf, lineSplitter, modelOf } from '../hooks/agents'
 import { SCHEMAS, adoptPrompt, critiquePrompt, labelsOf, parseCritiques, parseProposal, parseRevision, proposePrompt, tally } from '../hooks/duel'
 
 const proposalOf = (duelist: Duelist): Proposal => ({
@@ -155,26 +155,36 @@ describe('duel', () => {
   })
 
   test('each duelist runs read-only, the prompt last', () => {
-    const schema = { path: '/p/hooks/proposal.schema.json', value: SCHEMAS.proposal }
-    const codex = duelArgv('codex', 'P', schema, '/w/app')
+    const argvOf = (agent: Duelist) =>
+      agentArgv({
+        agent,
+        prompt: 'P',
+        schema: { path: '/p/hooks/proposal.schema.json', value: SCHEMAS.proposal },
+        root: '/w/app',
+        pluginRoot: '/p',
+        agyAgent: 'design_duel',
+        effort: 'medium',
+        isOutsideGitOk: true,
+      })
+    const codex = argvOf('codex')
     expect(codex.slice(0, 5)).toEqual(['codex', 'exec', '--sandbox', 'read-only', '--skip-git-repo-check'])
     expect(codex).toEqual(expect.arrayContaining(['--output-schema', '/p/hooks/proposal.schema.json']))
-    const claude = duelArgv('claude', 'P', schema, '/w/app')
+    const claude = argvOf('claude')
     expect(claude[claude.indexOf('--tools') + 1]).toBe('Read,Grep,Glob')
     expect(claude[claude.indexOf('--setting-sources') + 1]).toBe('')
     expect(JSON.parse(claude[claude.indexOf('--json-schema') + 1]!).required).toEqual(['title', 'summary', 'approach', 'tradeoffs', 'risks'])
-    const agy = duelArgv('agy', 'P', schema, '/w/app')
-    expect(codex[codex.indexOf('-m') + 1]).toBe('gpt-6.3-astra')
-    expect(claude[claude.indexOf('--model') + 1]).toBe('claude-opus-5-6')
-    expect(agy[agy.indexOf('--model') + 1]).toBe('gemini-4-neon-medium')
+    const agy = argvOf('agy')
+    expect(codex[codex.indexOf('-m') + 1]).toBe(modelOf('codex', 'medium'))
+    expect(claude[claude.indexOf('--model') + 1]).toBe(modelOf('claude', 'medium'))
+    expect(agy[agy.indexOf('--model') + 1]).toBe(modelOf('agy', 'medium'))
     expect(agy).toEqual(expect.arrayContaining(['--agent', 'design_duel', '--add-dir', '/w/app', '--sandbox']))
     for (const argv of [claude, agy]) expect(argv.slice(-2)).toEqual(['-p', 'P'])
     expect(codex.at(-1)).toBe('P')
   })
 
   test('the duelists option keeps the known names in a fixed order; none known is all three', () => {
-    expect(duelistsOf('agy, Codex')).toEqual(['codex', 'agy'])
-    expect(duelistsOf('gemini')).toEqual(['claude', 'codex', 'agy'])
+    expect(agentsOf('agy, Codex')).toEqual(['codex', 'agy'])
+    expect(agentsOf('gemini')).toEqual(['claude', 'codex', 'agy'])
   })
 
   test('a proposal and a revision must match their schema exactly', () => {

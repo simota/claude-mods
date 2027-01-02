@@ -14,6 +14,8 @@
     "test:portable": "bun test ./tests/",
     "check:copies": "bun run scripts/copies.ts",
     "sync:copies": "bun run scripts/copies.ts --sync",
+    "check:versions": "bun run scripts/versions.ts",
+    "bump": "bun run scripts/versions.ts --bump",
     "check:boundaries": "bun run scripts/check-boundaries.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p site/tsconfig.json",
     "build:site": "bun run site/scripts/build.ts"

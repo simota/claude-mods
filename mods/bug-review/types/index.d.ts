@@ -2,6 +2,11 @@ export type Severity = 'high' | 'medium' | 'low'
 
 export type Reviewer = 'claude' | 'codex' | 'agy'
 
+/** A bug review asks for no fixed points, so it has no axis and its coverage is empty; the other reviews' state is shaped alike. */
+export type Axis = never
+
+export type Coverage = Record<Axis, string>
+
 /** What one reviewer said about a defect. */
 export type Opinion = { reviewer: Reviewer; line: number; severity: Severity; title: string; body: string }
 
@@ -30,7 +35,7 @@ export type Result = {
   scope: Scope
   findings: Finding[]
   /** `isCut`: the diff was too long to hand this reviewer whole, so what it found covers only part. */
-  reviews: { reviewer: Reviewer; summary: string; count: number; isCut: boolean }[]
+  reviews: { reviewer: Reviewer; summary: string; count: number; isCut: boolean; coverage: Coverage }[]
   failures: { reviewer: Reviewer; error: string }[]
   intent: IntentNote
   finishedAt: number

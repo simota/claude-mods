@@ -19,6 +19,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The versions check compares each mod with the commit users last had.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -29,6 +32,9 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Run the same checks as a local checkout
         run: bun run check
+        env:
+          # On main, what the push replaced; empty on a pull request, which is compared with main.
+          VERSIONS_BASE: ${{ github.event.before }}
       - name: Keep validation and test reports
         if: always()
         uses: actions/upload-artifact@v4
