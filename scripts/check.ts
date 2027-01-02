@@ -142,8 +142,9 @@ function failedTests(log: string): string {
   return kept.length > 80 ? [...kept.slice(0, 80), `… ${kept.length - 80} more lines in the log`].join('\n') : kept.join('\n')
 }
 
-async function run(check: string, command: string[] | (() => string[]), testRun = false, inputs?: string[]): Promise<void> {
-  const key = inputsKey(check, inputs)
+/** `state` is what the check reads besides its files: a pass is reused only while that is the same too. */
+async function run(check: string, command: string[] | (() => string[]), testRun = false, inputs?: string[], state = ''): Promise<void> {
+  const key = inputsKey(`${check}${state}`, inputs)
   const stamp = join(cacheDir, key)
   const overrides = setEnvironment(inputs)
   if (!fresh && overrides.length === 0 && existsSync(stamp)) {
@@ -187,6 +188,12 @@ async function run(check: string, command: string[] | (() => string[]), testRun 
   rmSync(stamp, { force: true })
   console.log(`FAIL ${check}${testRun ? ` (${counts.passed} pass, ${counts.failed} fail)` : ''} [${result.seconds}s] log: ${result.log}`)
   console.log(`${(testRun ? failedTests(output) : diagnostics(output)) || '(no output)'}\n`)
+}
+
+/** Where this branch left origin/main: what the versions check compares with, which moves without any file changing. */
+function baseCommit(): string {
+  const found = Bun.spawnSync(['git', 'merge-base', 'origin/main', 'HEAD'], { cwd: root, stderr: 'ignore' })
+  return found.exitCode === 0 ? found.stdout.toString().trim() : 'unknown'
 }
 
 function manifestOf(name: string): Manifest {
@@ -263,6 +270,7 @@ try {
     parallel.push(
       () => run('marketplace', [cli, 'plugin', 'validate', '.', '--strict', '--json']),
       () => run('copies', [process.execPath, 'run', 'scripts/copies.ts']),
+      () => run('versions', [process.execPath, 'run', 'scripts/versions.ts'], false, undefined, ` since ${baseCommit()}`),
       () => run('boundaries', [process.execPath, 'run', 'scripts/check-boundaries.ts']),
       () => run('tooling-types', [join(root, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'tsconfig.json']),
       () => run('site-types', [join(root, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'site/tsconfig.json']),

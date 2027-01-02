@@ -377,7 +377,7 @@ Runs as bug-review does: the same CLIs, base detection, read-only children, sess
 
 Runs as perf-review does, asking about design and UX instead of performance.
 
-- When the diff touches a UI file (`isUiFile` in `mods/ux-review/hooks/reviewers.ts`), the band shows `🎨 UX 未レビュー（origin/main との差分） 3ファイル +120 −8 [ claude・codex・agy で UX レビュー ]`. `/ux-diff` starts a review of any diff, UI files or not; `/ux-review` opens the pane.
+- When the diff touches a UI file (`isUiFile` in `mods/ux-review/hooks/lens.ts`), the band shows `🎨 UX 未レビュー（origin/main との差分） 3ファイル +120 −8 [ claude・codex・agy で UX レビュー ]`. `/ux-diff` starts a review of any diff, UI files or not; `/ux-review` opens the pane.
 - Each reviewer finds where the changed screens are used, takes the repository's own tokens, components and sibling screens as the standard, walks the main task as a new user, a returning one, on a small touch screen and with a keyboard and screen reader, and answers for eight axes: 導線・操作, 情報設計・視覚階層, レイアウト・レスポンシブ, 一貫性, 状態, フィードバック・フォーム, アクセシビリティ and 文言・多言語. A blank answer is shown as 未確認.
 - One screen's code holds several problems on neighbouring lines, so opinions become one finding only when their wording is alike as well as within 3 lines; what does not match stays apart.
 - Each finding carries its axis, 状況 (screen, state, viewport, steps), 影響 and 直し方. The reviewers read code and see no rendered screen, so **Claude に直させる** asks Claude to confirm each on the real screen before and after, and to set aside what does not show.
@@ -470,6 +470,17 @@ Existing records are read automatically. rule-promote and loopback add receipt m
 ## Develop
 
 Run `bun install --frozen-lockfile`, then `bun run check`. The development commands are the scripts in `package.json`; CI runs the same check.
+
+Mods share no code when installed, so what several need is kept as identical copies, listed in `scripts/copies.ts`. Edit one copy, then run `bun run sync:copies`. An installed mod is updated only when its version rises, so then run `bun run bump`: it raises the patch version of every mod whose shipped files changed since `origin/main`. `bun run check` fails when either was forgotten.
+
+The mods that run the agent CLIs are built from such copies. Edit the file that holds what you are changing:
+
+| To change | Edit |
+| --- | --- |
+| A model, a CLI's arguments, how its output is read | `hooks/agents.ts` (five mods) |
+| Which branch the diff is taken against | `hooks/target.ts` (four mods) |
+| How a review runs, merges and is drawn | `hooks/reviewers.ts`, `hooks/register.tsx` (the three reviews) |
+| What one review looks for and how it words it | `hooks/lens.ts` of that mod, with `hooks/schema.json` when its fields or axes change |
 
 ## License
 

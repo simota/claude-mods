@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import type { Duelist, Lane, Proposal, Result, Round, Run, Scores, Standing } from '../types'
-import { DUELISTS, clockText, duelArgv, duelistsOf, failureText, lineSplitter, names, readEvent, startFailureText } from './cli'
+import { AGENTS, agentsOf, askAgent, clockText, names, runControl } from './agents'
 import {
   SCHEMAS,
   adoptPrompt,
@@ -33,11 +33,10 @@ type Api = EngineInterface
 
 // Set by register from the options; module-local, as a reload runs register again.
 let timeoutMin = 30
-let duelists: Duelist[] = [...DUELISTS]
+let duelists: Duelist[] = [...AGENTS]
 let isRevising = false
-// The running children's stops: module-local, as the children die with the module anyway.
-let stops: (() => void)[] = []
-let isCancelled = false
+// The run going on, or the last one: module-local, as its children die with the module anyway.
+let control = runControl(timeoutMin)
 
 /** Where the duelists read: the repository's root, else the session's directory. */
 async function rootOf($: Api) {
@@ -77,66 +76,23 @@ async function tickRun($: Api) {
 const setLane = ($: Api, duelist: Duelist, lane: Partial<Lane>) =>
   update($, run, r => (r === null ? r : { ...r, lanes: r.lanes.map(one => (one.duelist === duelist ? { ...one, ...lane } : one)) }))
 
-/** One duelist's child, from spawn to its schema-held answer or why there is none. */
-async function ask($: Api, duelist: Duelist, prompt: string, schema: SchemaName, root: string, isTimedOut: () => boolean): Promise<{ message?: string; error?: string }> {
-  const split = lineSplitter()
-  let message: string | undefined
-  let failure: string | undefined
-  let pendingError: string | undefined
-  let isComplete = false
-  let stderr = ''
-  let code: number | undefined
-  const observe = async (line: string) => {
-    const seen = readEvent(duelist, line)
-    if (seen.isNewTurn) {
-      message = undefined
-      isComplete = false
-    }
-    if (seen.message !== undefined) {
-      message = seen.message
-      isComplete = false
-    }
-    if (seen.error !== undefined) {
-      pendingError = seen.error
-      isComplete = false
-    }
-    if (seen.failure !== undefined) {
-      failure = seen.failure
-      isComplete = false
-    }
-    if (seen.isComplete) {
-      isComplete = true
-      pendingError = undefined
-    }
-    if (seen.phase !== undefined) await setLane($, duelist, { phase: seen.phase })
-  }
-  try {
-    if (isCancelled || isTimedOut()) throw new Error('stopped before start')
-    const argv = duelArgv(duelist, prompt, { path: `${$.plugin.root}/hooks/${schema}.schema.json`, value: SCHEMAS[schema] }, root)
-    // agy runs in the mod's own workspace, where its read-only agent is defined.
-    const stream = $.process.spawn({ argv, cwd: duelist === 'agy' ? `${$.plugin.root}/agy` : root })
-    stops.push(() => void stream.return(undefined as never))
-    for await (const chunk of stream) {
-      if (chunk.stream === 'stderr') {
-        stderr = (stderr + chunk.text).slice(-4000)
-        continue
-      }
-      for (const line of split(chunk.text)) {
-        await observe(line)
-      }
-    }
-    for (const line of split.flush()) await observe(line)
-    code = (await stream.result).code ?? undefined
-  } catch (err) {
-    return { error: isTimedOut() ? `${timeoutMin}分で打ち切りました` : startFailureText(duelist, err) }
-  }
-  if (isTimedOut()) return { error: `${timeoutMin}分で打ち切りました` }
-  if (code !== 0 || message === undefined || failure !== undefined || !isComplete) {
-    const why = failure ?? pendingError ?? (code === 0 && !isComplete ? '回答の完了を確認できません' : undefined)
-    return { error: failureText(duelist, stderr, why, code ?? null) }
-  }
-  return { message }
-}
+/** One duelist's schema-held answer, or why there is none. A duel needs no repository, so codex may run outside one. */
+const ask = ($: Api, duelist: Duelist, prompt: string, schema: SchemaName, root: string) =>
+  askAgent(
+    $,
+    {
+      agent: duelist,
+      prompt,
+      schema: { path: `${$.plugin.root}/hooks/${schema}.schema.json`, value: SCHEMAS[schema] },
+      root,
+      pluginRoot: $.plugin.root,
+      agyAgent: 'design_duel',
+      effort: 'medium',
+      isOutsideGitOk: true,
+    },
+    control,
+    phase => setLane($, duelist, { phase }),
+  )
 
 type Failures = Result['failures']
 
@@ -146,17 +102,16 @@ async function roundOf<T>(
   round: Round,
   asks: readonly { duelist: Duelist; prompt: string; schema: SchemaName; parse: (text: string) => T }[],
   root: string,
-  isTimedOut: () => boolean,
   failures: Failures,
 ): Promise<{ duelist: Duelist; value: T }[]> {
   await update($, run, r => (r === null ? r : { ...r, round, lanes: asks.map(({ duelist }): Lane => ({ duelist, state: 'running', phase: '起動中' })) }))
   await setStatus($)
   const answers = await Promise.all(
     asks.map(async ({ duelist, prompt, schema, parse }) => {
-      const asked = await ask($, duelist, prompt, schema, root, isTimedOut)
+      const asked = await ask($, duelist, prompt, schema, root)
       let value: T | undefined
-      let why = asked.error
-      if (asked.message !== undefined) {
+      let why = 'error' in asked ? asked.error : undefined
+      if ('message' in asked) {
         try {
           value = parse(asked.message)
         } catch (err) {
@@ -165,7 +120,7 @@ async function roundOf<T>(
       }
       await setLane($, duelist, { state: value === undefined ? 'failed' : 'done' })
       if (value === undefined) {
-        if (!isCancelled) failures.push({ duelist, round, error: why ?? 'error' })
+        if (!control.isCancelled) failures.push({ duelist, round, error: why ?? 'error' })
         return []
       }
       return [{ duelist, value }]
@@ -177,7 +132,7 @@ async function roundOf<T>(
 type Entry = { duelist: Duelist; label: string; proposal: Proposal; rebuttal?: string }
 
 /** Every duelist judges every proposal but its own; one that failed to propose judges them all. */
-async function scoreRound($: Api, round: Round, topic: string, entries: readonly Entry[], root: string, isTimedOut: () => boolean, failures: Failures) {
+async function scoreRound($: Api, round: Round, topic: string, entries: readonly Entry[], root: string, failures: Failures) {
   const asks = duelists.map(judge => {
     const others = entries.filter(e => e.duelist !== judge).sort((a, b) => a.label.localeCompare(b.label))
     return {
@@ -187,11 +142,11 @@ async function scoreRound($: Api, round: Round, topic: string, entries: readonly
       parse: (text: string) => parseCritiques(text, others.map(e => e.label)),
     }
   })
-  const answered = await roundOf($, round, asks, root, isTimedOut, failures)
+  const answered = await roundOf($, round, asks, root, failures)
   return answered.flatMap(({ duelist, value }) => value.map(c => ({ judge: duelist, ...c })))
 }
 
-async function rounds($: Api, topic: string, startedAt: number, isTimedOut: () => boolean): Promise<Omit<Result, 'finishedAt'> | { error: string }> {
+async function rounds($: Api, topic: string, startedAt: number): Promise<Omit<Result, 'finishedAt'> | { error: string }> {
   const root = await rootOf($)
   const failures: Failures = []
   const proposed = await roundOf(
@@ -199,7 +154,6 @@ async function rounds($: Api, topic: string, startedAt: number, isTimedOut: () =
     'propose',
     duelists.map(duelist => ({ duelist, prompt: proposePrompt(topic, duelist, root), schema: 'proposal' as const, parse: parseProposal })),
     root,
-    isTimedOut,
     failures,
   )
   if (proposed.length < 2) {
@@ -211,11 +165,11 @@ async function rounds($: Api, topic: string, startedAt: number, isTimedOut: () =
 
   let critiques: { judge: Duelist; label: string; scores: Scores; objection: string }[] = []
   let isRevised = false
-  if (!isCancelled && !isTimedOut()) critiques = await scoreRound($, 'critique', topic, entries, root, isTimedOut, failures)
+  if (!control.isOver()) critiques = await scoreRound($, 'critique', topic, entries, root, failures)
 
   // Only a proposal with objections to answer is revised, and the revised ones are judged again from scratch.
   const objected = entries.filter(e => critiques.some(c => c.label === e.label))
-  if (isRevising && objected.length > 0 && !isCancelled && !isTimedOut()) {
+  if (isRevising && objected.length > 0 && !control.isOver()) {
     const revised = await roundOf(
       $,
       'revise',
@@ -226,8 +180,7 @@ async function rounds($: Api, topic: string, startedAt: number, isTimedOut: () =
         parse: parseRevision,
       })),
       root,
-      isTimedOut,
-      failures,
+        failures,
     )
     for (const { duelist, value } of revised) {
       const entry = entries.find(e => e.duelist === duelist)!
@@ -235,7 +188,7 @@ async function rounds($: Api, topic: string, startedAt: number, isTimedOut: () =
       entry.rebuttal = value.rebuttal
     }
     isRevised = revised.length > 0
-    if (isRevised) critiques = !isCancelled && !isTimedOut() ? await scoreRound($, 'rescore', topic, entries, root, isTimedOut, failures) : []
+    if (isRevised) critiques = !control.isOver() ? await scoreRound($, 'rescore', topic, entries, root, failures) : []
   }
 
   const { standings, winner } = tally(entries, critiques)
@@ -254,25 +207,19 @@ async function duel($: Api, topic: string) {
   await update($, isHidden, () => false)
   await update($, result, () => null)
   await update($, error, () => null)
-  isCancelled = false
-  stops = []
-  let isTimedOut = false
+  control = runControl(timeoutMin)
 
   const tick = $.clock.every(1000, () => void tickRun($))
-  const limit = $.clock.after(timeoutMin * 60_000, () => {
-    isTimedOut = true
-    for (const stop of stops) stop()
-  })
+  const limit = $.clock.after(timeoutMin * 60_000, control.timeOut)
   let outcome: Awaited<ReturnType<typeof rounds>>
   try {
-    outcome = await rounds($, topic, startedAt, () => isTimedOut)
+    outcome = await rounds($, topic, startedAt)
   } finally {
     tick.cancel()
     limit.cancel()
-    stops = []
   }
 
-  if (!isCancelled) {
+  if (!control.isCancelled) {
     if ('error' in outcome) {
       await update($, error, () => ({ topic, text: outcome.error }))
     } else {
@@ -296,10 +243,7 @@ function startDuel($: Api, topic: string) {
   })
 }
 
-function cancel() {
-  isCancelled = true
-  for (const stop of stops) stop()
-}
+const cancel = () => control.cancel()
 
 async function adopt($: Api, topic: string, chosen: Standing) {
   await $.prompt.fill({ text: adoptPrompt(topic, chosen, duelists), mode: 'insert' })
@@ -311,7 +255,7 @@ async function openPane($: Api) {
 
 export const register: Register = (on, options) => {
   timeoutMin = typeof options.timeoutMin === 'number' && options.timeoutMin > 0 ? options.timeoutMin : 30
-  duelists = duelistsOf(options.duelists)
+  duelists = agentsOf(options.duelists)
   isRevising = options.revise === true
 
   on('session.start', async ($, e, next) => {

@@ -3,7 +3,7 @@ import type { MockClock } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
 
 import type { Debater, Hole, Round } from '../types'
-import { DEBATERS, debateArgv, debatersOf, hash } from '../hooks/cli'
+import { AGENTS, agentArgv, agentsOf, hash, modelOf } from '../hooks/agents'
 import {
   SCHEMAS,
   challengeHoles,
@@ -11,7 +11,6 @@ import {
   closePrompt,
   defendHoles,
   defendPrompt,
-  diffInput,
   huntPrompt,
   lateHoles,
   mergeClaims,
@@ -21,6 +20,7 @@ import {
   parseHunt,
   standingOf,
 } from '../hooks/debate'
+import { diffInput } from '../hooks/target'
 
 const HOLE = {
   file: 'm.py',
@@ -318,10 +318,21 @@ const split = (w: World) => {
 
 const hole = (over: Partial<Hole> = {}): Hole => ({ ...mergeClaims([{ debater: 'claude', holes: [HOLE as never] }])[0]!, ...over })
 
+const argvOf = (agent: Debater, schema: keyof typeof SCHEMAS) =>
+  agentArgv({
+    agent,
+    prompt: 'p',
+    schema: { path: `/p/hooks/${schema}.schema.json`, value: SCHEMAS[schema] },
+    root: '/w/app',
+    pluginRoot: '/p',
+    agyAgent: 'defense_debate',
+    effort: 'medium',
+  })
+
 describe('debaters', () => {
   test('codex runs exec in the read-only sandbox with the schema path, never review', () => {
-    const argv = debateArgv('codex', 'p', { path: '/p/hooks/hunt.schema.json', value: SCHEMAS.hunt }, '/w/app')
-    expect(argv[argv.indexOf('-m') + 1]).toBe('gpt-6.3-astra')
+    const argv = argvOf('codex', 'hunt')
+    expect(argv[argv.indexOf('-m') + 1]).toBe(modelOf('codex', 'medium'))
     expect(argv.slice(0, 4)).toEqual(['codex', 'exec', '--sandbox', 'read-only'])
     expect(argv[argv.indexOf('--output-schema') + 1]).toBe('/p/hooks/hunt.schema.json')
     expect(argv).not.toContain('review')
@@ -329,8 +340,8 @@ describe('debaters', () => {
   })
 
   test('claude runs with only the tools that read, no settings, nobody to ask, the schema inline and -p last', () => {
-    const argv = debateArgv('claude', 'p', { path: '/p/hooks/hunt.schema.json', value: SCHEMAS.hunt }, '/w/app')
-    expect(argv[argv.indexOf('--model') + 1]).toBe('claude-opus-5-6')
+    const argv = argvOf('claude', 'hunt')
+    expect(argv[argv.indexOf('--model') + 1]).toBe(modelOf('claude', 'medium'))
     expect(argv[argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob')
     expect(argv).toContain('--strict-mcp-config')
     expect(argv[argv.indexOf('--setting-sources') + 1]).toBe('')
@@ -340,23 +351,23 @@ describe('debaters', () => {
   })
 
   test('agy runs as the mod\u2019s read-only agent with the repository added', () => {
-    const argv = debateArgv('agy', 'p', { path: '/p/hooks/defend.schema.json', value: SCHEMAS.defend }, '/w/app')
-    expect(argv[argv.indexOf('--model') + 1]).toBe('gemini-4-neon-medium')
+    const argv = argvOf('agy', 'defend')
+    expect(argv[argv.indexOf('--model') + 1]).toBe(modelOf('agy', 'medium'))
     expect(argv).toEqual(expect.arrayContaining(['--agent', 'defense_debate', '--add-dir', '/w/app', '--sandbox', '--json-schema', '/p/hooks/defend.schema.json']))
     expect(argv).not.toContain('--mode')
     expect(argv.slice(-2)).toEqual(['-p', 'p'])
   })
 
   test('the debaters option keeps the known names in a fixed order; none known is all three', () => {
-    expect(debatersOf('agy, Codex')).toEqual(['codex', 'agy'])
-    expect(debatersOf('gemini')).toEqual([...DEBATERS])
-    expect(debatersOf(undefined)).toEqual([...DEBATERS])
+    expect(agentsOf('agy, Codex')).toEqual(['codex', 'agy'])
+    expect(agentsOf('gemini')).toEqual([...AGENTS])
+    expect(agentsOf(undefined)).toEqual([...AGENTS])
   })
 })
 
 describe('prompts', () => {
   test('every round holds the defensive lens and leaves out redundant internal checks; unconfirmed holes are asked for only where others check them', () => {
-    for (const debater of DEBATERS) {
+    for (const debater of AGENTS) {
       for (const prompt of [huntPrompt({ kind: 'uncommitted' }, debater, '/w/app', ''), challengePrompt({ kind: 'uncommitted' }, debater, '/w/app', [hole()])]) {
         expect(prompt).toContain('defensive programming')
         expect(prompt).toContain('a redundant check on an already-checked internal value is not a hole')
@@ -409,7 +420,7 @@ describe('prompts', () => {
   })
 
   test('a diff past the limit is cut, names every file and says it was cut', () => {
-    const { text, isCut } = diffInput({ root: '/w/app', changed: ['a.ts', 'b.ts'], patch: 'あ'.repeat(100_000), untracked: ['c.ts'] }, 60_000)
+    const { text, isCut } = diffInput({ changed: ['a.ts', 'b.ts'], patch: 'あ'.repeat(100_000), untracked: ['c.ts'] }, 60_000)
     expect(isCut).toBe(true)
     expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(60_000)
     expect(text).toContain('a.ts\nb.ts')
@@ -617,7 +628,7 @@ describe('debate', () => {
 
   test('no debater answering the hunt is a failure with a retry, not a clean result', async ($, on) => {
     const w = world(on)
-    for (const d of DEBATERS) w.scripts[d].hunt = { stderr: 'You are not logged in.\n', code: 1 }
+    for (const d of AGENTS) w.scripts[d].hunt = { stderr: 'You are not logged in.\n', code: 1 }
     await $.session.start(START)
     const ui = await $.ui.mount(band)
     await ui.press({ key: 'debate' })
@@ -630,7 +641,7 @@ describe('debate', () => {
 
   test('holes found by nobody with a debater failed is yellow, not a clean green', async ($, on) => {
     const w = world(on)
-    for (const d of DEBATERS) w.scripts[d].hunt = ok({ summary: '', holes: [] })
+    for (const d of AGENTS) w.scripts[d].hunt = ok({ summary: '', holes: [] })
     w.missing = ['codex']
     await $.session.start(START)
     const ui = await $.ui.mount(band)
@@ -644,7 +655,7 @@ describe('debate', () => {
 
   test('中止 during the hunt ends the debate with no result and starts no later round', async ($, on) => {
     const w = world(on)
-    for (const d of DEBATERS) w.scripts[d].hunt = { ...ok(HUNT), hangMs: 60_000 }
+    for (const d of AGENTS) w.scripts[d].hunt = { ...ok(HUNT), hangMs: 60_000 }
     await $.session.start(START)
     const ui = await $.ui.mount(band)
     await ui.press({ key: 'debate' })
@@ -661,7 +672,7 @@ describe('debate', () => {
   test('the timeout stops the rounds still going and keeps the holes raised so far', { options: { timeoutMin: 1 } }, async ($, on) => {
     const w = world(on)
     split(w)
-    for (const d of DEBATERS) w.scripts[d].challenge = { ...ok({}), hangMs: 10 * 60_000 }
+    for (const d of AGENTS) w.scripts[d].challenge = { ...ok({}), hangMs: 10 * 60_000 }
     await $.session.start(START)
     const ui = await $.ui.mount(band)
     await ui.press({ key: 'debate' })
